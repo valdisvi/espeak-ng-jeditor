@@ -15,6 +15,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -35,8 +37,7 @@ import org.espeakng.jeditor.data.VowelChart;
 
 import org.espeakng.jeditor.data.ProsodyPanel;
 import org.espeakng.jeditor.data.ProsodyPhoneme;
-import org.espeakng.jeditor.utils.CommandUtilities;
-
+import org.espeakng.jeditor.jni.ESpeakService;
 import org.espeakng.jeditor.utils.Utilities;
 import org.espeakng.jeditor.utils.WrapLayout;
 
@@ -134,7 +135,7 @@ public class EventHandlers {
 				
 				
 			} else if (e.getSource() == mainW.menuItemQuit||e.getSource() == mainW.quitMI) {
-				CommandUtilities.executeCmd("pkill -9 -f aplay");
+				ESpeakService.stopPlayback();
 				mainW.setVisible(false);
 				mainW.dispose();
 				
@@ -368,15 +369,9 @@ public class EventHandlers {
 		int speedVoice = mainW.optionsSpeed.getSpinnerValue();
 		String text = espeakNg.getText(Command.SPEAK);
 
-		String terminalCommand = "espeak-ng -v" + voice + " -s" +speedVoice+ " --stdout \"" + text + "\" |aplay 2>/dev/null";
-		CommandUtilities.executeCmd(terminalCommand);
-		lastThread = CommandUtilities.getLastThread();
-		
-		Thread tMonitor = createMonitorThread();
-		tMonitor.start();
-		
-		terminalCommand = "espeak-ng -vmb-en1 --pho " + "\"" + text + "\"";
-		String data = CommandUtilities.executeBlockingCmd(terminalCommand);
+		startSpeaking(text, voice, speedVoice);
+
+		String data = ESpeakService.getProsodyData(text, "mb-en1", dataPath);
 		
 		JPanel mg = new JPanel();
 		WrapLayout wl = new WrapLayout(FlowLayout.LEFT, 0, 0);
@@ -403,16 +398,23 @@ public class EventHandlers {
 		
 		if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
 			File selectedFile = fileChooser.getSelectedFile();
-			String terminalCommand = "espeak-ng -v" + voice + " -s" + speedVoice + " -f " + selectedFile.getAbsolutePath() + " --stdout |aplay 2>/dev/null";
-			
-			CommandUtilities.executeCmd(terminalCommand);
-			lastThread = CommandUtilities.getLastThread();
-			
-			Thread tMonitor = createMonitorThread();
-			tMonitor.start();
+			try {
+				String text = new String(Files.readAllBytes(selectedFile.toPath()), StandardCharsets.UTF_8);
+				startSpeaking(text, voice, speedVoice);
+			} catch (IOException e) {
+				logger.warn("Could not read file " + selectedFile.getAbsolutePath(), e);
+			}
 		}
 	};
 	
+	private void startSpeaking(String text, String voice, int speed) {
+		lastThread = new Thread(() -> ESpeakService.speakText(text, voice, speed, dataPath), "espeak-speak");
+		lastThread.start();
+
+		Thread tMonitor = createMonitorThread();
+		tMonitor.start();
+	}
+
 	private Thread createMonitorThread() {
 		return new Thread() {
 			@Override
@@ -441,12 +443,12 @@ public class EventHandlers {
 	
 	ActionListener pauseFile = (ActionEvent e) -> {
 		if (!isPaused) {
-			CommandUtilities.executeCmd("kill -STOP $(pgrep aplay)");
+			ESpeakService.pausePlayback();
 			mainW.menuItemPause.setText("Unpause");
 			mainW.btnPause.setIcon(mainW.resumeIcon);
 		}
 		else {
-			CommandUtilities.executeCmd("kill -CONT $(pgrep aplay)");
+			ESpeakService.resumePlayback();
 			mainW.menuItemPause.setText("Pause");
 			mainW.btnPause.setIcon(mainW.pauseIcon);
 		}
@@ -455,7 +457,7 @@ public class EventHandlers {
 	
 	
 	ActionListener stopFile = (ActionEvent arg0) -> {
-		CommandUtilities.executeCmd("pkill -9 -f aplay");
+		ESpeakService.stopPlayback();
 		isPaused = false;
 		
 		mainW.menuItemPause.setText("Pause");
@@ -528,12 +530,7 @@ public class EventHandlers {
 			String voice = espeakNg.getVoiceFromSelection();
 			int speedVoice = mainW.optionsSpeed.getSpinnerValue();
 
-			String terminalCommand1 = "espeak-ng -v" +voice+ " -s" +speedVoice+ " --stdout \"" + espeakNg.getText(command)+ "\" |aplay 2>/dev/null";
-			CommandUtilities.executeCmd(terminalCommand1);
-			lastThread = CommandUtilities.getLastThread();
-			
-			Thread tMonitor = createMonitorThread();
-			tMonitor.start();
+			startSpeaking(espeakNg.getText(command), voice, speedVoice);
 		}
 	}
 
@@ -571,43 +568,35 @@ public class EventHandlers {
 		public void actionPerformed(ActionEvent e) {
 			if (e.getSource() == mainW.menuItemCompileDictionary || e.getSource() == mainW.menuItemCompileDictionarydebug) {
 				fileChooser.setCurrentDirectory(folders.get(Command.DICT_SOURCE));
-  				if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) { 
-  					String cmd = "export ESPEAK_DATA_PATH="+ dataPath +
-  							"; cd " + fileChooser.getSelectedFile().getParent() +
-  							" && " + dataPath + "/src/espeak-ng --" + compileCommand + "=" + 
-  							fileChooser.getSelectedFile().getName().split("_")[0];
-  					CommandUtilities.executeCmd(cmd);
-  				}
+				if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
+					File selectedFile = fileChooser.getSelectedFile();
+					String dictionaryName = selectedFile.getName().split("_")[0];
+					int flags = "compile-debug".equals(compileCommand) ? 1 : 0;
+					ESpeakService.compileDictionary(selectedFile.getParent() + File.separator,
+							dictionaryName, flags, dictionaryName, dataPath);
+				}
 			}
 		}
 	}
 	
 	ActionListener compilePhonemeData = (ActionEvent e) -> {
 		if (e.getSource() == mainW.menuItemCompilePhonemeData) {
-			String cmd = "export ESPEAK_DATA_PATH=" + new File("../espeak-ng").getAbsolutePath()
-					+ "; cd " + folders.get(Command.PHONEME_SOURCE).getParent() + " && "
-					+ dataPath + "/src/espeak-ng --compile-phonemes=" + folders.get(Command.PHONEME_SOURCE).getName();
-			CommandUtilities.executeCmd(cmd);
+			ESpeakService.compilePhonemeData(folders.get(Command.PHONEME_SOURCE).getAbsolutePath(), 22050, dataPath);
 		}
 	};
 	
 	ActionListener compileMbrolaPhonemes = (ActionEvent e) -> {
 		if (e.getSource() == mainW.menuItemCompileMbrolaPhonemes) {
 			fileChooser.setCurrentDirectory(new File(dataPath + "/phsource/mbrola/"));
-			if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) { 
-				String cmd = "export ESPEAK_DATA_PATH=" + dataPath +
-						"; cd " + fileChooser.getSelectedFile().getParent() +
-						" && " + dataPath + "/src/espeak-ng --compile-mbrola=" +  fileChooser.getSelectedFile().getName();
-				CommandUtilities.executeCmd(cmd);
+			if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
+				ESpeakService.compileMbrolaVoice(fileChooser.getSelectedFile().getAbsolutePath(), dataPath);
 			}
 		}
 	};
 	
 	ActionListener compileIntonationData = (ActionEvent e) -> {
 		if (e.getSource() == mainW.menuItemCompileIntonationData) {
-			String cmd = "export ESPEAK_DATA_PATH=" + dataPath
-					+ "; " + dataPath + "/src/espeak-ng --compile-intonations";
-			CommandUtilities.executeCmd(cmd);
+			ESpeakService.compileIntonation(dataPath);
 		}
 	};
 	
@@ -626,10 +615,7 @@ public class EventHandlers {
 	ActionListener exportDirectoryVowelFiles = (ActionEvent e) -> {
 		fileChooser= new JFileChooser("../espeak-ng/phsource/vowelcharts/");
 		if (e.getSource() == mainW.menuItemFromDirectoryVowelFiles && fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-			String cmd = "export ESPEAK_DATA_PATH=" + dataPath +
-					"; cd " + fileChooser.getSelectedFile().getParent() +
-					" && " + dataPath + "/src/espeak-ng --compile-mbrola=" +  fileChooser.getSelectedFile().getName();
-			CommandUtilities.executeCmd(cmd);
+			ESpeakService.compileMbrolaVoice(fileChooser.getSelectedFile().getAbsolutePath(), dataPath);
 			VowelChart.createAndShowGui(fileChooser.getSelectedFile().getPath(), mainW);
 		}
 	};
@@ -756,7 +742,7 @@ public class EventHandlers {
 		mainW.addWindowListener(new WindowAdapter() {
 			@Override
 			public void windowClosing(WindowEvent arg0) {
-				CommandUtilities.executeCmd("pkill -9 -f aplay");
+				ESpeakService.stopPlayback();
 			}
 		});
 		

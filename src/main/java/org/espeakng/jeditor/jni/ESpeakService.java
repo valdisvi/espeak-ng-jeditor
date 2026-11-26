@@ -38,7 +38,7 @@ public class ESpeakService {
 	}
 	
 
-	public static native void nativeSpeak(String language, String text);
+	public static synchronized native void nativeSpeak(String language, String text);
 
 	/**
 	 * Synthesizes the given eSpeak phoneme mnemonics (for example "a", "i:", "@")
@@ -53,7 +53,75 @@ public class ESpeakService {
 	 */
 	public static synchronized native byte[] nativeSynthesizePhonemes(String phonemes, String language, String dataPath);
 
+	/**
+	 * Synthesizes ordinary text through the espeak-ng API and returns the
+	 * result as an in-memory WAV file. No external espeak-ng process is
+	 * started.
+	 *
+	 * @param text     text to speak
+	 * @param language voice/language name, for example "en" or "ru"
+	 * @param speed    speaking rate in words per minute, or 0 for the default
+	 * @param dataPath directory which contains {@code espeak-ng-data}, or null
+	 *                 to use espeak-ng's default data location
+	 * @return WAV file bytes, or null if synthesis failed
+	 */
+	public static synchronized native byte[] nativeSynthesizeText(String text, String language, int speed, String dataPath);
+
+	/**
+	 * Returns the phoneme/prosody trace produced by espeak-ng for the given
+	 * text. Each line contains the phoneme name, its duration and optionally
+	 * pitch information separated by tabs, matching the output of
+	 * {@code espeak-ng --pho}.
+	 *
+	 * @param text     text to translate
+	 * @param language voice/language name
+	 * @param dataPath directory which contains {@code espeak-ng-data}, or null
+	 * @return trace text, never null
+	 */
+	public static synchronized native String nativeGetProsodyData(String text, String language, String dataPath);
+
+	/**
+	 * Compiles a pronunciation dictionary directly through the espeak-ng API.
+	 *
+	 * @param sourceDir directory containing {@code <dictionaryName>_rules.txt}
+	 * @param dictionaryName dictionary name, for example "en"
+	 * @param flags bit 0 enables source line information for debugging
+	 * @param language voice used while compiling
+	 * @param dataPath directory which contains {@code espeak-ng-data}
+	 * @return 0 on success, non-zero espeak-ng status code on failure
+	 */
+	public static synchronized native int nativeCompileDictionary(String sourceDir, String dictionaryName,
+			int flags, String language, String dataPath);
+
+	/**
+	 * Compiles the phoneme data directly through the espeak-ng API.
+	 *
+	 * @param sourceDir directory containing the phsource files
+	 * @param rate sample rate, usually 22050
+	 * @param dataPath directory which contains {@code espeak-ng-data}
+	 * @return 0 on success, non-zero espeak-ng status code on failure
+	 */
+	public static synchronized native int nativeCompilePhonemeData(String sourceDir, long rate, String dataPath);
+
+	/**
+	 * Compiles a MBROLA voice definition directly through the espeak-ng API.
+	 *
+	 * @param filePath path to the MBROLA voice definition file
+	 * @param dataPath directory which contains {@code espeak-ng-data}
+	 * @return 0 on success, non-zero espeak-ng status code on failure
+	 */
+	public static synchronized native int nativeCompileMbrolaVoice(String filePath, String dataPath);
+
+	/**
+	 * Compiles the intonation data directly through the espeak-ng API.
+	 *
+	 * @param dataPath directory which contains {@code espeak-ng-data}
+	 * @return 0 on success, non-zero espeak-ng status code on failure
+	 */
+	public static synchronized native int nativeCompileIntonation(String dataPath);
+
 	private static Clip currentClip;
+	private static volatile Thread blockingPlaybackThread;
 
 	/**
 	 * Synthesizes the given phoneme mnemonics via JNI and plays the resulting
@@ -110,6 +178,107 @@ public class ESpeakService {
 			clip.close();
 			currentClip = null;
 		}
+		Thread playbackThread = blockingPlaybackThread;
+		if (playbackThread != null && playbackThread != Thread.currentThread())
+			playbackThread.interrupt();
+	}
+
+	/**
+	 * Pauses the sound currently being played, keeping its position so that
+	 * {@link #resumePlayback()} can continue it.
+	 */
+	public static void pausePlayback() {
+		Clip clip = currentClip;
+		if (clip != null)
+			clip.stop();
+	}
+
+	/**
+	 * Resumes a sound paused by {@link #pausePlayback()}.
+	 */
+	public static void resumePlayback() {
+		Clip clip = currentClip;
+		if (clip != null)
+			clip.start();
+	}
+
+	/**
+	 * Plays in-memory WAV data and waits until playback has finished. Pause,
+	 * resume and stop still work while this method is waiting.
+	 */
+	public static void playWavBlocking(byte[] wav) {
+		if (wav == null || wav.length <= 44) {
+			logger.warn("No audio data was synthesized");
+			return;
+		}
+		stopPlayback();
+		blockingPlaybackThread = Thread.currentThread();
+		try (AudioInputStream stream = AudioSystem.getAudioInputStream(new ByteArrayInputStream(wav))) {
+			final Clip clip = AudioSystem.getClip();
+			clip.open(stream);
+			currentClip = clip;
+			clip.start();
+			try {
+				Thread.sleep(Math.max(100, clip.getMicrosecondLength() / 1000 + 100));
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			} finally {
+				clip.close();
+				if (currentClip == clip)
+					currentClip = null;
+			}
+		} catch (Exception e) {
+			logger.warn("Could not play synthesized audio", e);
+		} finally {
+			if (blockingPlaybackThread == Thread.currentThread())
+				blockingPlaybackThread = null;
+		}
+	}
+
+	/**
+	 * Synthesizes and plays the given text using the espeak-ng API. The call
+	 * blocks until playback has finished.
+	 */
+	public static void speakText(String text, String language, int speed, String dataPath) {
+		playWavBlocking(nativeSynthesizeText(text, language, speed, dataPath));
+	}
+
+	/**
+	 * Returns the prosody data of the given text, or an empty string when no
+	 * data could be produced.
+	 */
+	public static String getProsodyData(String text, String language, String dataPath) {
+		String data = nativeGetProsodyData(text, language, dataPath);
+		return data == null ? "" : data;
+	}
+
+	public static boolean compileDictionary(String sourceDir, String dictionaryName, int flags,
+			String language, String dataPath) {
+		int status = nativeCompileDictionary(sourceDir, dictionaryName, flags, language, dataPath);
+		if (status != 0)
+			logger.warn("Could not compile dictionary '" + dictionaryName + "', status " + status);
+		return status == 0;
+	}
+
+	public static boolean compilePhonemeData(String sourceDir, long rate, String dataPath) {
+		int status = nativeCompilePhonemeData(sourceDir, rate, dataPath);
+		if (status != 0)
+			logger.warn("Could not compile phoneme data, status " + status);
+		return status == 0;
+	}
+
+	public static boolean compileMbrolaVoice(String filePath, String dataPath) {
+		int status = nativeCompileMbrolaVoice(filePath, dataPath);
+		if (status != 0)
+			logger.warn("Could not compile MBROLA voice '" + filePath + "', status " + status);
+		return status == 0;
+	}
+
+	public static boolean compileIntonation(String dataPath) {
+		int status = nativeCompileIntonation(dataPath);
+		if (status != 0)
+			logger.warn("Could not compile intonation data, status " + status);
+		return status == 0;
 	}
 
 	static {
@@ -154,7 +323,7 @@ public class ESpeakService {
  		Also i created 3 classes - PhonemeList.java, PhonemeList2.java and PhonemeTab.java,                                                           
  		which right now does nothing, but could be used to store this data                                                                            
 	 */
-	public static native int nativeGetPhonemeList(String textToTranslate, String language);
+	public static synchronized native int nativeGetPhonemeList(String textToTranslate, String language);
 
 	
 	/** Function returns string with Espeak-NG version */
@@ -191,7 +360,7 @@ public class ESpeakService {
 	 * language has been selected, so Language is not optional.
 	 */
 
-	public static native String[] nativeTextToPhonemes(String textToTranslate, String language);
+	public static synchronized native String[] nativeTextToPhonemes(String textToTranslate, String language);
 
 	public static String textToPhonemes(String textToTranslate, String language) {
 		StringBuilder result = new StringBuilder("");

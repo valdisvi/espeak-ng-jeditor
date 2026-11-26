@@ -41,6 +41,9 @@
 /* Provided by espeak-ng only after the visibility patch described above. */
 extern PHONEME_LIST *getPhonemeList(void);
 
+/* Initializes and returns the one shared espeak-ng engine. */
+static int ensure_engine(const char *data_path);
+
 // variables for nativeSpeak function
 espeak_POSITION_TYPE position_type;
 espeak_AUDIO_OUTPUT output;
@@ -60,8 +63,7 @@ JNIEXPORT void JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSpeak(
 	const char *nativeLanguage = (*env)->GetStringUTFChars(env, language, 0);
 	const char *nativeText = (*env)->GetStringUTFChars(env, text, 0);
 	printf ("nativeLanguage:%s nativeText:%s\n", nativeLanguage, nativeText);
-	output = AUDIO_OUTPUT_PLAYBACK;
-	espeak_Initialize(output, buflength, path, options);
+	ensure_engine(path);
 	espeak_VOICE voice;
 	memset(&voice, 0, sizeof(espeak_VOICE)); // Zero out the voice first
 	voice.languages = nativeLanguage;
@@ -124,9 +126,8 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetPhon
 					(*env)->GetStringUTFChars(env, jTextToTranslate, NULL) :
 					NULL;
 
-	int bufferlength = 500;
 
-	espeak_Initialize(output, bufferlength, path, options);
+	ensure_engine(path);
 	espeak_SetVoiceByName(cLanguage);
 	size = strlen(cTextToTranslate) + 1;;
 	espeak_Synth(cTextToTranslate, size, position, position_type, end_position,
@@ -169,7 +170,6 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetPhon
 			printf(" phontab_addr:%04x", myphlist[j].phontab_addr);
 			printf(" sound_param:%04x\n", myphlist[j].sound_param);
 	}
-	espeak_Terminate();
 	return 0;
 };
 
@@ -491,7 +491,8 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetSpec
 JNIEXPORT jobjectArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeTextToPhonemes(
 		JNIEnv * env, jclass clazz, jstring jTextToTranslate, jstring language) {
 
-	espeak_Initialize(AUDIO_OUTPUT_PLAYBACK, 0, NULL, 0);
+	if (ensure_engine(NULL) <= 0)
+		return NULL;
 
 	const char* cLanguage = (*env)->GetStringUTFChars(env, language, NULL);
 
@@ -556,7 +557,6 @@ JNIEXPORT jobjectArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativ
 
 	}
 
-	espeak_Terminate();
 	return phonemesArray;
 
 }
@@ -575,6 +575,31 @@ typedef struct {
  * active buffer is kept here. Calls into nativeSynthesizePhonemes are
  * serialized from Java (synchronized native method). */
 static wav_buffer *active_wav_buffer = NULL;
+
+/*
+ * eSpeak NG keeps a global engine together with worker threads.  Repeatedly
+ * initializing and terminating that engine from inside a JVM is fragile (in
+ * particular after compiling a dictionary), so the native layer initializes
+ * it once and reuses it for all later calls.  The Java entry points are
+ * synchronized, which serializes access to this global state.
+ */
+static int engine_sample_rate = 0;
+
+static int ensure_engine(const char *data_path)
+{
+	const char *path = NULL;
+
+	if (engine_sample_rate > 0)
+		return engine_sample_rate;
+
+	if ((data_path != NULL) && (data_path[0] != '\0'))
+		path = data_path;
+
+	espeak_ng_InitializePath(path);
+	engine_sample_rate = espeak_Initialize(AUDIO_OUTPUT_RETRIEVAL, 0, path,
+			espeakINITIALIZE_DONT_EXIT);
+	return engine_sample_rate;
+}
 
 static int wav_buffer_append(wav_buffer *buffer, const void *data, size_t length)
 {
@@ -713,8 +738,7 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 	if (text == NULL)
 		goto cleanup;
 
-	sample_rate = espeak_Initialize(AUDIO_OUTPUT_RETRIEVAL, 0,
-			((data_path != NULL) && (data_path[0] != '\0')) ? data_path : NULL, 0);
+	sample_rate = ensure_engine(data_path);
 	if (sample_rate <= 0)
 		goto cleanup;
 
@@ -727,8 +751,6 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 			espeakPHONEMES | espeakCHARS_UTF8, NULL, NULL) == EE_OK)
 		espeak_Synchronize();
 	active_wav_buffer = NULL;
-
-	espeak_Terminate();
 
 	if (samples.length > 0) {
 		wav = make_wav_file(&samples, sample_rate, &wav_length);
@@ -1220,6 +1242,319 @@ done:
 	if (path != NULL)
 		(*env)->ReleaseStringUTFChars(env, jFileName, path);
 	return status;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizeText
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)[B
+ *
+ * Synthesizes ordinary text through the public espeak-ng API and returns a
+ * complete in-memory WAV file. No external process is started.
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeText(
+		JNIEnv *env, jclass clazz, jstring jText, jstring jLanguage,
+		jint jSpeed, jstring jDataPath)
+{
+	const char *text = NULL;
+	const char *language = NULL;
+	const char *data_path = NULL;
+	wav_buffer samples;
+	unsigned char *wav = NULL;
+	size_t wav_length = 0;
+	int sample_rate;
+	jbyteArray result = NULL;
+
+	(void) clazz;
+
+	if (jText == NULL)
+		return NULL;
+
+	memset(&samples, 0, sizeof(samples));
+
+	text = (*env)->GetStringUTFChars(env, jText, NULL);
+	if (text == NULL)
+		return NULL;
+
+	if (jLanguage != NULL)
+		language = (*env)->GetStringUTFChars(env, jLanguage, NULL);
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	sample_rate = ensure_engine(data_path);
+	if (sample_rate <= 0)
+		goto cleanup;
+
+	espeak_SetSynthCallback(synthesize_callback);
+	if ((language != NULL) && (language[0] != '\0'))
+		espeak_SetVoiceByName(language);
+	if (jSpeed > 0)
+		espeak_SetParameter(espeakRATE, (int) jSpeed, 0);
+
+	active_wav_buffer = &samples;
+	if (espeak_Synth(text, strlen(text) + 1, 0, POS_CHARACTER, 0,
+			espeakCHARS_UTF8, NULL, NULL) == EE_OK)
+		espeak_Synchronize();
+	active_wav_buffer = NULL;
+
+	if (samples.length > 0) {
+		wav = make_wav_file(&samples, sample_rate, &wav_length);
+		if (wav != NULL) {
+			result = (*env)->NewByteArray(env, (jsize) wav_length);
+			if (result != NULL)
+				(*env)->SetByteArrayRegion(env, result, 0, (jsize) wav_length,
+						(const jbyte *) wav);
+		}
+	}
+
+cleanup:
+	active_wav_buffer = NULL;
+	free(wav);
+	free(samples.data);
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	if (language != NULL)
+		(*env)->ReleaseStringUTFChars(env, jLanguage, language);
+	(*env)->ReleaseStringUTFChars(env, jText, text);
+	return result;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeGetProsodyData
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+ *
+ * Runs espeak-ng with the MBROLA phoneme trace enabled and returns the trace
+ * as a string. This is the in-process equivalent of the old
+ * "espeak-ng -vmb-en1 --pho <text>" command.
+ */
+JNIEXPORT jstring JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetProsodyData(
+		JNIEnv *env, jclass clazz, jstring jText, jstring jLanguage,
+		jstring jDataPath)
+{
+	const char *text = NULL;
+	const char *language = NULL;
+	const char *data_path = NULL;
+	char *buffer = NULL;
+	size_t buffer_length = 0;
+	FILE *stream = NULL;
+	jstring result = NULL;
+
+	(void) clazz;
+
+	if (jText == NULL)
+		return NULL;
+
+	text = (*env)->GetStringUTFChars(env, jText, NULL);
+	if (text == NULL)
+		return NULL;
+
+	if (jLanguage != NULL)
+		language = (*env)->GetStringUTFChars(env, jLanguage, NULL);
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	if (ensure_engine(data_path) <= 0)
+		goto cleanup;
+
+	if ((language != NULL) && (language[0] != '\0'))
+		espeak_SetVoiceByName(language);
+
+	stream = open_memstream(&buffer, &buffer_length);
+	if (stream == NULL)
+		goto cleanup;
+
+	espeak_SetPhonemeTrace(espeakPHONEMES_MBROLA, stream);
+	if (espeak_Synth(text, strlen(text) + 1, 0, POS_CHARACTER, 0,
+			espeakCHARS_UTF8, NULL, NULL) == EE_OK)
+		espeak_Synchronize();
+	espeak_SetPhonemeTrace(0, stdout);
+
+	fclose(stream);
+	stream = NULL;
+
+	result = (*env)->NewStringUTF(env, (buffer != NULL) ? buffer : "");
+
+cleanup:
+	if (stream != NULL)
+		fclose(stream);
+	free(buffer);
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	if (language != NULL)
+		(*env)->ReleaseStringUTFChars(env, jLanguage, language);
+	(*env)->ReleaseStringUTFChars(env, jText, text);
+	return result;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeCompileDictionary
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeCompileDictionary(
+		JNIEnv *env, jclass clazz, jstring jSourceDir, jstring jDictionaryName,
+		jint jFlags, jstring jLanguage, jstring jDataPath)
+{
+	const char *source_dir = NULL;
+	const char *dictionary_name = NULL;
+	const char *language = NULL;
+	const char *data_path = NULL;
+	espeak_ng_ERROR_CONTEXT context = NULL;
+	espeak_ng_STATUS status = ENS_NOT_INITIALIZED;
+
+	(void) clazz;
+
+	if ((jSourceDir == NULL) || (jDictionaryName == NULL))
+		return (jint) status;
+
+	source_dir = (*env)->GetStringUTFChars(env, jSourceDir, NULL);
+	dictionary_name = (*env)->GetStringUTFChars(env, jDictionaryName, NULL);
+	if ((source_dir == NULL) || (dictionary_name == NULL))
+		goto cleanup;
+	if (jLanguage != NULL)
+		language = (*env)->GetStringUTFChars(env, jLanguage, NULL);
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	/*
+	 * Compiling a dictionary needs a fully initialized engine and a selected
+	 * voice, just like "espeak-ng --compile=<voice>".  The engine is kept
+	 * alive after compilation; terminating it here would also discard the
+	 * state needed by later synthesis calls.
+	 */
+	if (ensure_engine(data_path) <= 0)
+		goto cleanup;
+
+	if ((language != NULL) && (language[0] != '\0')) {
+		if (espeak_SetVoiceByName(language) != EE_OK) {
+			status = ENS_VOICE_NOT_FOUND;
+			goto cleanup;
+		}
+	}
+
+	status = espeak_ng_CompileDictionary(source_dir, dictionary_name, stderr,
+			(int) jFlags, &context);
+	if (status != ENS_OK) {
+		espeak_ng_PrintStatusCodeMessage(status, stderr, context);
+		espeak_ng_ClearErrorContext(&context);
+	}
+
+cleanup:
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	if (language != NULL)
+		(*env)->ReleaseStringUTFChars(env, jLanguage, language);
+	if (dictionary_name != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDictionaryName, dictionary_name);
+	if (source_dir != NULL)
+		(*env)->ReleaseStringUTFChars(env, jSourceDir, source_dir);
+	return (jint) status;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeCompilePhonemeData
+ * Signature: (Ljava/lang/String;JLjava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeCompilePhonemeData(
+		JNIEnv *env, jclass clazz, jstring jSourceDir, jlong jRate,
+		jstring jDataPath)
+{
+	const char *source_dir = NULL;
+	const char *data_path = NULL;
+	espeak_ng_ERROR_CONTEXT context = NULL;
+	espeak_ng_STATUS status = ENS_NOT_INITIALIZED;
+
+	(void) clazz;
+
+	if (jSourceDir == NULL)
+		return (jint) status;
+
+	source_dir = (*env)->GetStringUTFChars(env, jSourceDir, NULL);
+	if (source_dir == NULL)
+		return (jint) status;
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	espeak_ng_InitializePath(data_path);
+	status = espeak_ng_CompilePhonemeDataPath((long) jRate, source_dir, NULL,
+			stderr, &context);
+	if (status != ENS_OK) {
+		espeak_ng_PrintStatusCodeMessage(status, stderr, context);
+		espeak_ng_ClearErrorContext(&context);
+	}
+
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	(*env)->ReleaseStringUTFChars(env, jSourceDir, source_dir);
+	return (jint) status;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeCompileMbrolaVoice
+ * Signature: (Ljava/lang/String;Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeCompileMbrolaVoice(
+		JNIEnv *env, jclass clazz, jstring jFilePath, jstring jDataPath)
+{
+	const char *file_path = NULL;
+	const char *data_path = NULL;
+	espeak_ng_ERROR_CONTEXT context = NULL;
+	espeak_ng_STATUS status = ENS_NOT_INITIALIZED;
+
+	(void) clazz;
+
+	if (jFilePath == NULL)
+		return (jint) status;
+
+	file_path = (*env)->GetStringUTFChars(env, jFilePath, NULL);
+	if (file_path == NULL)
+		return (jint) status;
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	espeak_ng_InitializePath(data_path);
+	status = espeak_ng_CompileMbrolaVoice(file_path, stderr, &context);
+	if (status != ENS_OK) {
+		espeak_ng_PrintStatusCodeMessage(status, stderr, context);
+		espeak_ng_ClearErrorContext(&context);
+	}
+
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	(*env)->ReleaseStringUTFChars(env, jFilePath, file_path);
+	return (jint) status;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeCompileIntonation
+ * Signature: (Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeCompileIntonation(
+		JNIEnv *env, jclass clazz, jstring jDataPath)
+{
+	const char *data_path = NULL;
+	espeak_ng_ERROR_CONTEXT context = NULL;
+	espeak_ng_STATUS status = ENS_NOT_INITIALIZED;
+
+	(void) clazz;
+
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	espeak_ng_InitializePath(data_path);
+	status = espeak_ng_CompileIntonation(stderr, &context);
+	if (status != ENS_OK) {
+		espeak_ng_PrintStatusCodeMessage(status, stderr, context);
+		espeak_ng_ClearErrorContext(&context);
+	}
+
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	return (jint) status;
 }
 
 // main is only used for testing

@@ -25,6 +25,54 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizeText
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeText
+  (JNIEnv *, jclass, jstring, jstring, jint, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeGetProsodyData
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetProsodyData
+  (JNIEnv *, jclass, jstring, jstring, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeCompileDictionary
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeCompileDictionary
+  (JNIEnv *, jclass, jstring, jstring, jint, jstring, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeCompilePhonemeData
+ * Signature: (Ljava/lang/String;JLjava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeCompilePhonemeData
+  (JNIEnv *, jclass, jstring, jlong, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeCompileMbrolaVoice
+ * Signature: (Ljava/lang/String;Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeCompileMbrolaVoice
+  (JNIEnv *, jclass, jstring, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeCompileIntonation
+ * Signature: (Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeCompileIntonation
+  (JNIEnv *, jclass, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeGetPhonemeList
  * Signature: (Ljava/lang/String;Ljava/lang/String;)I
  */
