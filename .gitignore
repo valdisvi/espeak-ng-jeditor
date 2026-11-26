@@ -8,6 +8,8 @@ target/**
 *.class
 *.orig
 .idea/*
+.lib/*
+lib/*
 /bin/
 graph.png
 src/main/c/speak
