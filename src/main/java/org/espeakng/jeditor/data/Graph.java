@@ -10,6 +10,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -24,8 +25,10 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
 import javax.swing.border.Border;
 
+import org.espeakng.jeditor.gui.EspeakNg;
 import org.espeakng.jeditor.gui.MainWindow;
 import org.espeakng.jeditor.gui.SpectrumGraph;
+import org.espeakng.jeditor.jni.ESpeakService;
 import org.espeakng.jeditor.jni.Formant_t;
 import org.espeakng.jeditor.jni.Peak_t;
 
@@ -72,6 +75,7 @@ public class Graph {
 
 	private JTabbedPane tabbedPaneGraphs;
 	private SpectrumGraph panelSpectrumGraph;
+	private String fileName;
 	private JPanel filePanel;
 	private JScrollPane scrollPane;
 	private double zoomAdjust = 1.1;
@@ -117,6 +121,7 @@ public class Graph {
 
 	public Graph(String fileName, ArrayList<Frame> frameList) {
 
+		this.fileName = fileName;
 		repaintActive();
 		tabbedPaneGraphs = MainWindow.tabbedPaneGraphs;
 
@@ -471,6 +476,29 @@ public class Graph {
 
 	}
 	
+	/**
+	 * Replays the phoneme which this keyframe sequence belongs to.  The
+	 * synthesis itself is done by espeak-ng through JNI; no external
+	 * espeak-ng/aplay process is started.
+	 */
+	private void playCurrentPhoneme() {
+		if ((fileName == null) || fileName.isEmpty())
+			return;
+
+		MainWindow window = MainWindow.getMainWindow();
+		String language = "en";
+		if (window != null)
+			language = new EspeakNg(window).getVoiceFromSelection();
+
+		final String phoneme = fileName;
+		final String voice = language;
+		final String dataPath = new File("../espeak-ng").getAbsolutePath();
+		Thread playback = new Thread(() -> ESpeakService.playPhoneme(phoneme, voice, dataPath),
+				"phoneme-playback");
+		playback.setDaemon(true);
+		playback.start();
+	}
+
 	KeyListener keyListener = new KeyListener() {
 
 		@Override
@@ -619,6 +647,10 @@ public class Graph {
 				loadFrame(curr);
 				curr.validate();
 				curr.repaint();
+				break;
+			}
+			case KeyEvent.VK_F2: { // replay the phoneme represented by this keyframe sequence
+				playCurrentPhoneme();
 				break;
 			}
 			case KeyEvent.VK_PAGE_UP: { // previous frame

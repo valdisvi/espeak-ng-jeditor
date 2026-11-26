@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+
 /*
  * eSpeakService.c
  *
@@ -33,6 +35,9 @@
 #include <src/libespeak-ng/spect.h>
 
 #include "org_espeakng_jeditor_jni_ESpeakService.h"
+
+/* Provided by espeak-ng only after the visibility patch described above. */
+extern PHONEME_LIST *getPhonemeList(void);
 
 // variables for nativeSpeak function
 espeak_POSITION_TYPE position_type;
@@ -154,7 +159,6 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetPhon
 			printf(" env:%02x", myphlist[j].env);
 			printf(" type:%02x", myphlist[j].type);
 			printf(" prepause:%02x", myphlist[j].prepause);
-			printf(" postpause:%02x", myphlist[j].postpause);
 			printf(" amp:%02x", myphlist[j].amp);
 			printf(" newword:%02x", myphlist[j].newword);
 			printf(" pitch1:%02x", myphlist[j].pitch1);
@@ -522,6 +526,198 @@ JNIEXPORT jobjectArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativ
 	espeak_Terminate();
 	return phonemesArray;
 
+}
+
+
+/*
+ * In-memory WAV buffer used by the phoneme synthesis callback.
+ */
+typedef struct {
+	unsigned char *data;
+	size_t length;
+	size_t capacity;
+} wav_buffer;
+
+/* espeak's synthesizer callback has no user-data parameter, so the currently
+ * active buffer is kept here. Calls into nativeSynthesizePhonemes are
+ * serialized from Java (synchronized native method). */
+static wav_buffer *active_wav_buffer = NULL;
+
+static int wav_buffer_append(wav_buffer *buffer, const void *data, size_t length)
+{
+	if (buffer->length + length > buffer->capacity) {
+		size_t capacity = buffer->capacity ? buffer->capacity : 8192;
+		unsigned char *new_data;
+		while (capacity < buffer->length + length)
+			capacity *= 2;
+		new_data = realloc(buffer->data, capacity);
+		if (new_data == NULL)
+			return -1;
+		buffer->data = new_data;
+		buffer->capacity = capacity;
+	}
+	memcpy(buffer->data + buffer->length, data, length);
+	buffer->length += length;
+	return 0;
+}
+
+static int synthesize_callback(short *wav, int numsamples, espeak_EVENT *events)
+{
+	int i;
+	(void) events;
+
+	if ((wav == NULL) || (numsamples <= 0) || (active_wav_buffer == NULL))
+		return 0;
+
+	/* Store samples explicitly as little-endian 16-bit PCM. */
+	for (i = 0; i < numsamples; i++) {
+		unsigned short sample = (unsigned short) wav[i];
+		unsigned char bytes[2];
+		bytes[0] = (unsigned char) (sample & 0xff);
+		bytes[1] = (unsigned char) (sample >> 8);
+		wav_buffer_append(active_wav_buffer, bytes, sizeof(bytes));
+	}
+	return 0; // continue synthesis
+}
+
+static void put_u32le(unsigned char *p, uint32_t value)
+{
+	p[0] = (unsigned char) (value & 0xff);
+	p[1] = (unsigned char) ((value >> 8) & 0xff);
+	p[2] = (unsigned char) ((value >> 16) & 0xff);
+	p[3] = (unsigned char) ((value >> 24) & 0xff);
+}
+
+static void put_u16le(unsigned char *p, uint16_t value)
+{
+	p[0] = (unsigned char) (value & 0xff);
+	p[1] = (unsigned char) ((value >> 8) & 0xff);
+}
+
+/*
+ * Wraps raw 16-bit mono PCM samples into a standard 44-byte RIFF/WAVE header.
+ * Returns a malloc'ed buffer, or NULL on allocation failure.
+ */
+static unsigned char *make_wav_file(const wav_buffer *samples, int sample_rate,
+		size_t *wav_length)
+{
+	size_t data_length = samples->length;
+	size_t total = 44 + data_length;
+	unsigned char *wav = malloc(total);
+	if (wav == NULL)
+		return NULL;
+
+	memcpy(wav, "RIFF", 4);
+	put_u32le(wav + 4, (uint32_t) (36 + data_length));
+	memcpy(wav + 8, "WAVE", 4);
+	memcpy(wav + 12, "fmt ", 4);
+	put_u32le(wav + 16, 16);                    // fmt chunk size
+	put_u16le(wav + 20, 1);                     // PCM
+	put_u16le(wav + 22, 1);                     // mono
+	put_u32le(wav + 24, (uint32_t) sample_rate);
+	put_u32le(wav + 28, (uint32_t) (sample_rate * 2)); // byte rate
+	put_u16le(wav + 32, 2);                     // block align
+	put_u16le(wav + 34, 16);                    // bits per sample
+	memcpy(wav + 36, "data", 4);
+	put_u32le(wav + 40, (uint32_t) data_length);
+	if (data_length > 0)
+		memcpy(wav + 44, samples->data, data_length);
+
+	*wav_length = total;
+	return wav;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizePhonemes
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[B
+ *
+ * Synthesizes the supplied eSpeak phoneme mnemonics using the public
+ * espeak-ng API (espeakPHONEMES) and returns a complete in-memory WAV file.
+ * No external processes are started.
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizePhonemes(
+		JNIEnv *env, jclass clazz, jstring jPhonemes, jstring jLanguage,
+		jstring jDataPath)
+{
+	const char *phonemes = NULL;
+	const char *language = NULL;
+	const char *data_path = NULL;
+	char *text = NULL;
+	wav_buffer samples;
+	unsigned char *wav = NULL;
+	size_t wav_length = 0;
+	int sample_rate;
+	jbyteArray result = NULL;
+
+	(void) clazz;
+
+	if (jPhonemes == NULL)
+		return NULL;
+
+	memset(&samples, 0, sizeof(samples));
+
+	phonemes = (*env)->GetStringUTFChars(env, jPhonemes, NULL);
+	if (phonemes == NULL)
+		return NULL;
+
+	if (jLanguage != NULL)
+		language = (*env)->GetStringUTFChars(env, jLanguage, NULL);
+
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	/* Accept both "a" and "[[a]]" as input. */
+	if ((phonemes[0] == '[') && (phonemes[1] == '[') && (phonemes[2] != '\0')) {
+		text = strdup(phonemes);
+	} else {
+		size_t text_length = strlen(phonemes) + 5; // "[[" + phonemes + "]]" + '\0'
+		text = malloc(text_length);
+		if (text != NULL)
+			snprintf(text, text_length, "[[%s]]", phonemes);
+	}
+
+	if (text == NULL)
+		goto cleanup;
+
+	sample_rate = espeak_Initialize(AUDIO_OUTPUT_RETRIEVAL, 0,
+			((data_path != NULL) && (data_path[0] != '\0')) ? data_path : NULL, 0);
+	if (sample_rate <= 0)
+		goto cleanup;
+
+	espeak_SetSynthCallback(synthesize_callback);
+	if ((language != NULL) && (language[0] != '\0'))
+		espeak_SetVoiceByName(language);
+
+	active_wav_buffer = &samples;
+	if (espeak_Synth(text, strlen(text) + 1, 0, POS_CHARACTER, 0,
+			espeakPHONEMES | espeakCHARS_UTF8, NULL, NULL) == EE_OK)
+		espeak_Synchronize();
+	active_wav_buffer = NULL;
+
+	espeak_Terminate();
+
+	if (samples.length > 0) {
+		wav = make_wav_file(&samples, sample_rate, &wav_length);
+		if (wav != NULL) {
+			result = (*env)->NewByteArray(env, (jsize) wav_length);
+			if (result != NULL)
+				(*env)->SetByteArrayRegion(env, result, 0, (jsize) wav_length,
+						(const jbyte *) wav);
+		}
+	}
+
+cleanup:
+	active_wav_buffer = NULL;
+	free(wav);
+	free(samples.data);
+	free(text);
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	if (language != NULL)
+		(*env)->ReleaseStringUTFChars(env, jLanguage, language);
+	(*env)->ReleaseStringUTFChars(env, jPhonemes, phonemes);
+	return result;
 }
 
 // main is only used for testing

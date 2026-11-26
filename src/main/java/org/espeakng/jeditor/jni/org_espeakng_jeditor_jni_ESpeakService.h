@@ -17,6 +17,14 @@ JNIEXPORT void JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSpeak
 
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizePhonemes
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizePhonemes
+  (JNIEnv *, jclass, jstring, jstring, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeGetPhonemeList
  * Signature: (Ljava/lang/String;Ljava/lang/String;)I
  */

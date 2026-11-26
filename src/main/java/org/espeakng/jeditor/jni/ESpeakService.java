@@ -1,6 +1,11 @@
 package org.espeakng.jeditor.jni;
 
+import java.io.ByteArrayInputStream;
 import java.util.Arrays;
+
+import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.Clip;
 
 import org.apache.log4j.Logger;
 
@@ -34,6 +39,78 @@ public class ESpeakService {
 	
 
 	public static native void nativeSpeak(String language, String text);
+
+	/**
+	 * Synthesizes the given eSpeak phoneme mnemonics (for example "a", "i:", "@")
+	 * through the espeak-ng API and returns the result as an in-memory WAV file.
+	 *
+	 * @param phonemes phoneme mnemonics, either plain ("a") or already wrapped in
+	 *                 "[[ ]]"
+	 * @param language voice/language used for the phoneme table lookup
+	 * @param dataPath directory which contains {@code espeak-ng-data}, or null
+	 *                 to use espeak-ng's default data location
+	 * @return WAV file bytes, or null if synthesis failed
+	 */
+	public static synchronized native byte[] nativeSynthesizePhonemes(String phonemes, String language, String dataPath);
+
+	private static Clip currentClip;
+
+	/**
+	 * Synthesizes the given phoneme mnemonics via JNI and plays the resulting
+	 * sound. Any sound started by a previous call is stopped first.
+	 */
+	public static void playPhoneme(String phonemes, String language) {
+		playPhoneme(phonemes, language, null);
+	}
+
+	public static void playPhoneme(String phonemes, String language, String dataPath) {
+		byte[] wav = nativeSynthesizePhonemes(phonemes, language, dataPath);
+		playWav(wav);
+	}
+
+	/**
+	 * Plays in-memory WAV data returned by the native synthesis methods.
+	 */
+	public static void playWav(byte[] wav) {
+		if (wav == null || wav.length <= 44) {
+			logger.warn("No audio data was synthesized");
+			return;
+		}
+		stopPlayback();
+		try (AudioInputStream stream = AudioSystem.getAudioInputStream(new ByteArrayInputStream(wav))) {
+			final Clip clip = AudioSystem.getClip();
+			clip.open(stream);
+			currentClip = clip;
+			clip.start();
+			Thread watcher = new Thread(() -> {
+				try {
+					Thread.sleep(Math.max(100, clip.getMicrosecondLength() / 1000 + 100));
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				} finally {
+					clip.close();
+					if (currentClip == clip)
+						currentClip = null;
+				}
+			});
+			watcher.setDaemon(true);
+			watcher.start();
+		} catch (Exception e) {
+			logger.warn("Could not play synthesized audio", e);
+		}
+	}
+
+	/**
+	 * Stops the sound currently started by {@link #playPhoneme(String, String)}.
+	 */
+	public static void stopPlayback() {
+		Clip clip = currentClip;
+		if (clip != null) {
+			clip.stop();
+			clip.close();
+			currentClip = null;
+		}
+	}
 
 	static {
 		try {

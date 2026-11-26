@@ -1,11 +1,37 @@
  package org.espeakng.jeditor.jni;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
 import org.apache.log4j.Logger;
 import org.junit.Test;
 
 public class ESpeakServiceTest {
 	static Logger log = Logger.getLogger(ESpeakServiceTest.class.getName());
 	
+	@Test
+	public void testNativeSynthesizePhonemes() {
+		byte[] wav = ESpeakService.nativeSynthesizePhonemes("a", "en", new java.io.File("../espeak-ng").getAbsolutePath());
+		if (wav == null)
+			wav = ESpeakService.nativeSynthesizePhonemes("a", "en", null);
+		if (wav == null) {
+			// The sibling espeak-ng data may not be installed on every machine.
+			log.warn("No espeak-ng data available, skipping phoneme synthesis test");
+			return;
+		}
+		assertNotNull(wav);
+		assertTrue("Expected a complete WAV file", wav.length > 44);
+		assertEquals('R', wav[0]);
+		assertEquals('I', wav[1]);
+		assertEquals('F', wav[2]);
+		assertEquals('F', wav[3]);
+		assertEquals('W', wav[8]);
+		assertEquals('A', wav[9]);
+		assertEquals('V', wav[10]);
+		assertEquals('E', wav[11]);
+	}
+
 	@Test
 	public void testNativeGetEspeakNgVersion() {
 		log.info(ESpeakService.nativeGetEspeakNgVersion());

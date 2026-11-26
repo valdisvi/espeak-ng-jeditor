@@ -5,8 +5,11 @@ import java.awt.Color;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.Stroke;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +22,7 @@ import javax.swing.JTabbedPane;
 
 import org.apache.log4j.Logger;
 import org.espeakng.jeditor.gui.MainWindow;
+import org.espeakng.jeditor.jni.ESpeakService;
 
 //this class uses espeak-ng/phsource/vowelcharts folder for creating vowel charts
 public class VowelChart extends JPanel {
@@ -47,6 +51,12 @@ public class VowelChart extends JPanel {
 	protected  List<Double> xValues;
 	protected  List<Double> yValues;
 
+	// screen positions of the points drawn by the last paint, used to replay
+	// the vowel under the mouse pointer
+	private final List<Point> drawnPoints = new ArrayList<>();
+	private final List<String> drawnNames = new ArrayList<>();
+	private String phonemeTable = "en";
+
 	// pass the file's path to the constructor so that it assigns the file's
 	// values into vowelsList
 	public VowelChart(List<Vowel> list) {
@@ -55,11 +65,48 @@ public class VowelChart extends JPanel {
 		this.xValues = getXvalues(vowelsList);
 		this.yValues = getYvalues(vowelsList);
 
+		addMouseListener(new MouseAdapter() {
+			@Override
+			public void mouseClicked(MouseEvent e) {
+				if (e.getClickCount() != 2)
+					return;
+
+				int closest = -1;
+				double closestDistance = 20 * 20;
+				for (int i = 0; i < drawnPoints.size(); i++) {
+					Point p = drawnPoints.get(i);
+					double dx = p.x - e.getX();
+					double dy = p.y - e.getY();
+					double distance = dx * dx + dy * dy;
+					if (distance <= closestDistance) {
+						closestDistance = distance;
+						closest = i;
+					}
+				}
+				if (closest >= 0)
+					playVowel(drawnNames.get(closest));
+			}
+		});
+	}
+
+	/**
+	 * Plays the sound of the given vowel/phoneme.  Synthesis is performed by
+	 * espeak-ng through JNI.
+	 */
+	private void playVowel(String phoneme) {
+		final String table = phonemeTable;
+		final String dataPath = new File("../espeak-ng").getAbsolutePath();
+		Thread playback = new Thread(() -> ESpeakService.playPhoneme(phoneme, table, dataPath),
+				"vowel-playback");
+		playback.setDaemon(true);
+		playback.start();
 	}
 
 	@Override
 	protected void paintComponent(Graphics g) {
 		super.paintComponent(g);
+		drawnPoints.clear();
+		drawnNames.clear();
 		Graphics2D g2 = (Graphics2D) g;
 		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
@@ -162,6 +209,9 @@ public class VowelChart extends JPanel {
 	}
 
 	public  void drawPoint(String s, int x0, int y0, int x1, int y1, double max, Graphics g) {
+
+		drawnPoints.add(new Point(x0, y0));
+		drawnNames.add(s);
 
 		g.setColor(lineColor);
 		g.drawLine(x0, y0, x1, y1);
@@ -271,6 +321,9 @@ public class VowelChart extends JPanel {
 
 	public static void createAndShowGui(String path, MainWindow mainW) {
 		VowelChart vc = new VowelChart(createFromFile(path));
+		// The chart file is named after the phoneme table/language, so it can
+		// also be used when replaying a vowel with espeak-ng.
+		vc.phonemeTable = new File(path).getName();
 		tabbedPaneGraphs.addTab(new File(path).getName(), new JScrollPane(new JPanel().add(vc)));
 
 	}
