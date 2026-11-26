@@ -5,6 +5,8 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 
 import org.espeakng.jeditor.jni.ESpeakService;
+import org.espeakng.jeditor.jni.Peak_t;
+import org.espeakng.jeditor.jni.SpectFrame;
 import org.espeakng.jeditor.jni.SpectSeq;
 /**
  * This class is the main object that program works on, contains loaded SpectSeq, and some fields
@@ -105,5 +107,145 @@ public class Phoneme{
 
 	public ArrayList<Frame> getFrameList() {
 		return this.frameList;
+	}
+
+	/**
+	 * Synchronises the GUI frame data back into {@link #spect} and prepares the
+	 * sequence to be written to {@code file}.
+	 *
+	 * <p>GUI edits are performed on {@link Frame} objects. Most of their data is
+	 * shared by reference with the underlying {@link SpectFrame}s, but marker
+	 * bits, the amplitude adjustment, the keyframe flag and the derived frame
+	 * lengths are not, so they have to be copied back explicitly.</p>
+	 *
+	 * @param file target file; its name becomes the embedded sequence name
+	 */
+	public void prepareForSave(File file) {
+		if (frameList == null || file == null)
+			return;
+
+		String name = fileStem(file);
+		int count = frameList.size();
+
+		spect.name = name;
+		spect.numframes = count;
+		spect.file_format = 2; // include Klatt data, like espeakedit
+		file_format = 2;
+		fileName = name;
+		name_length = name.length();
+		n = count;
+		amplitude = spect.amplitude;
+		max_y = spect.max_y;
+
+		if (spect.frames == null || spect.frames.length < count) {
+			SpectFrame[] frames = new SpectFrame[count];
+			if (spect.frames != null)
+				System.arraycopy(spect.frames, 0, frames, 0,
+						spect.frames.length);
+			spect.frames = frames;
+		}
+
+		for (int i = 0; i < count; i++) {
+			if (spect.frames[i] == null)
+				spect.frames[i] = new SpectFrame();
+			syncFrame(frameList.get(i), spect.frames[i]);
+		}
+
+		setFrameLengths(spect.frames, count);
+	}
+
+	/**
+	 * Copies the editable state of a GUI frame into its native mirror.
+	 *
+	 * @param frame      GUI frame
+	 * @param spectFrame native frame
+	 */
+	static void syncFrame(Frame frame, SpectFrame spectFrame) {
+		spectFrame.time = (float) frame.time;
+		spectFrame.pitch = (float) frame.pitch;
+		spectFrame.dx = (float) frame.dx;
+
+		int nx = frame.nx;
+		if (frame.spect_data == null)
+			nx = 0;
+		else if (nx > frame.spect_data.length)
+			nx = frame.spect_data.length;
+		if (nx < 0)
+			nx = 0;
+		spectFrame.nx = nx;
+
+		// Rebuild the low marker bits, preserving any bits the GUI does not show.
+		int markers = frame.primarkers & ~0xff;
+		if (frame.markers != null) {
+			for (int i = 0; i < frame.markers.length && i < 8; i++) {
+				if (frame.markers[i])
+					markers |= 1 << i;
+			}
+		}
+		spectFrame.markers = (short) markers;
+		spectFrame.amp_adjust = (short) frame.amp_adjust;
+		spectFrame.formants = frame.formants;
+		spectFrame.peaks = frame.peaks;
+		spectFrame.klaat_param = frame.klatt_param;
+		spectFrame.spect = frame.spect_data;
+
+		// A frame is a keyframe when any peak has a height, matching the loader.
+		spectFrame.keyframe = isKeyframe(frame.peaks) ? 1 : 0;
+	}
+
+	/**
+	 * Returns the file name without its directory and extension, like
+	 * wxFileName::GetName() in espeakedit.
+	 */
+	static String fileStem(File file) {
+		String name = file.getName();
+		int dot = name.lastIndexOf('.');
+		if (dot > 0)
+			name = name.substring(0, dot);
+		return name;
+	}
+
+	static boolean isKeyframe(Peak_t[] peaks) {
+		if (peaks == null)
+			return false;
+		for (int i = 0; i < peaks.length && i < 9; i++) {
+			if (peaks[i] != null && peaks[i].pkheight > 0)
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Recomputes frame lengths the same way espeakedit's
+	 * {@code SpectSeq::SetFrameLengths()} does: keyframes get the time (plus any
+	 * length adjustments) until the next keyframe, others get zero.
+	 */
+	static void setFrameLengths(SpectFrame[] frames, int numframes) {
+		for (int frame = 0; frame < numframes; frame++) {
+			if (frames[frame] == null)
+				continue;
+			if (frames[frame].keyframe != 0)
+				frames[frame].length = getFrameLength(frames, numframes, frame,
+						true);
+			else
+				frames[frame].length = 0;
+		}
+	}
+
+	static float getFrameLength(SpectFrame[] frames, int numframes, int frame,
+			boolean plus) {
+		if (frame >= numframes - 1 || frames[frame] == null)
+			return 0;
+		float adjust = plus ? frames[frame].length_adjust : 0;
+		int ix;
+		for (ix = frame + 1; ix < numframes - 1; ix++) {
+			if (frames[ix] != null && frames[ix].keyframe != 0)
+				break;
+			if (frames[ix] != null)
+				adjust += frames[ix].length_adjust;
+		}
+		if (frames[ix] == null)
+			return 0;
+		return (frames[ix].time - frames[frame].time) * 1000.0f + adjust;
 	}
 }

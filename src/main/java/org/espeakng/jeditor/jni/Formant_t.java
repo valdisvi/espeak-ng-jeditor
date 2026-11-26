@@ -14,7 +14,7 @@ public class Formant_t{
 	Formant_t(){
 	}
 	
-	Formant_t(short freq, short bandw){
+	public Formant_t(short freq, short bandw){
 		this.freq = freq;
 		this.bandw = bandw;	
 	}

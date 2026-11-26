@@ -168,6 +168,17 @@ public class ESpeakService {
 	public static native int nativeGetSpectSeq(SpectSeq spect, String fileName);
 
 	/**
+	 * Saves a SpectSeq object to an espeak-ng spectral (phoneme) file using the
+	 * same binary format as espeakedit's {@code SpectSeq::Save()}. Files are
+	 * written as format 2 (SPECTSQ2, including Klatt data).
+	 *
+	 * @param spect    spectral sequence to save
+	 * @param fileName target file name
+	 * @return 0 on success, non-zero (errno) on failure
+	 */
+	public static native int nativeSaveSpectSeq(SpectSeq spect, String fileName);
+
+	/**
 	 * Function returns array of phoneme strings which was got by calling
 	 * EspeakNG espeak_TextToPhonemes with passed string as parameter. As
 	 * EspeakNG espeak_TextToPhonemes function returns phonemes for the text up

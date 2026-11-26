@@ -83,7 +83,9 @@ public class EventHandlers {
 	ChangeListener getPhoneme = new ChangeListener() {
 		public void stateChanged(ChangeEvent e) {
 			setVisibleMenuItemsFile(mainW);
-			PhonemeLoad.getPhoneme((JScrollPane) MainWindow.tabbedPaneGraphs.getSelectedComponent());
+			java.awt.Component selected = MainWindow.tabbedPaneGraphs.getSelectedComponent();
+			if (selected instanceof JScrollPane)
+				PhonemeLoad.getPhoneme((JScrollPane) selected);
 			JTabbedPane sourceTabbedPane = (JTabbedPane) e.getSource();
 			int selectedIndex = sourceTabbedPane.getSelectedIndex();
 			
@@ -299,17 +301,37 @@ public class EventHandlers {
 	};
 	
 	ActionListener saveTab = (ActionEvent arg0) -> {
-		Phoneme temp = PhonemeLoad.getSelectedPhoneme((JScrollPane) MainWindow.tabbedPaneGraphs.getSelectedComponent());
+		Phoneme temp = getSelectedPhoneme();
+		if (temp == null) {
+			logger.debug("Save skipped: the selected tab is not a phoneme");
+			return;
+		}
 		PhonemeSave.saveToDirectory(temp, new File(temp.path));
 	};
 	
 	ActionListener saveAsTab = (ActionEvent arg0) -> {
-		Phoneme temp = PhonemeLoad.getSelectedPhoneme((JScrollPane) MainWindow.tabbedPaneGraphs.getSelectedComponent());
-		
+		Phoneme temp = getSelectedPhoneme();
+		if (temp == null) {
+			logger.debug("Save As skipped: the selected tab is not a phoneme");
+			return;
+		}
+
 		if (fileChooser.showSaveDialog(mainW) == JFileChooser.APPROVE_OPTION) {
 			PhonemeSave.saveToCustomDirectory(temp, fileChooser.getSelectedFile().getAbsolutePath());
 		}
 	};
+
+	/**
+	 * Returns the phoneme displayed by the selected tab, or {@code null} if the
+	 * selected tab is not a phoneme (for example a vowel chart or the prosody
+	 * panel).
+	 */
+	private Phoneme getSelectedPhoneme() {
+		Component selected = MainWindow.tabbedPaneGraphs.getSelectedComponent();
+		if (selected instanceof JScrollPane)
+			return PhonemeLoad.getSelectedPhoneme((JScrollPane) selected);
+		return null;
+	}
 	
 	ActionListener closeAllTab = (ActionEvent arg0) -> {
 		MainWindow.tabbedPaneGraphs.removeAll();

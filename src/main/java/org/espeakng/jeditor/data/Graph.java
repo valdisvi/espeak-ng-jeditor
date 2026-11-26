@@ -1,6 +1,7 @@
 package org.espeakng.jeditor.data;
 
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
@@ -405,6 +406,31 @@ public class Graph {
 
 	public JScrollPane getjPanelOfGraph() {
 		return scrollPane;
+	}
+
+	/**
+	 * Updates the tab title and the spectrum graph lookup key after the phoneme
+	 * has been saved under a different name.
+	 *
+	 * @param fileName new file name
+	 */
+	public void setFileName(String fileName) {
+		if (fileName == null)
+			return;
+		String old = this.fileName;
+		this.fileName = fileName;
+		if (tabbedPaneGraphs != null) {
+			int index = tabbedPaneGraphs.indexOfComponent(scrollPane);
+			if (index >= 0)
+				tabbedPaneGraphs.setTitleAt(index, fileName);
+		}
+		MainWindow mainWindow = MainWindow.getMainWindow();
+		if (mainWindow != null && mainWindow.spectrumGraphList != null && old != null
+				&& !old.equals(fileName)
+				&& mainWindow.spectrumGraphList.get(old) == panelSpectrumGraph) {
+			mainWindow.spectrumGraphList.remove(old);
+			mainWindow.spectrumGraphList.put(fileName, panelSpectrumGraph);
+		}
 	}
 
 	// to get first element in mapPanels
@@ -839,9 +865,13 @@ public class Graph {
 					break;
 				}
 				case KeyEvent.VK_S: { // CTRL-S
-					// TODO Uncomment when PhonemeSave class is fixed
-					//					Phoneme temp = PhonemeLoad.getSelectedPhoneme((JScrollPane)MainWindow.tabbedPaneGraphs.getSelectedComponent());
-					//					PhonemeSave.saveToDirectory(temp, new File(temp.path));
+					Component selected = MainWindow.tabbedPaneGraphs.getSelectedComponent();
+					if (selected instanceof JScrollPane) {
+						Phoneme temp = PhonemeLoad.getSelectedPhoneme((JScrollPane) selected);
+						if (temp != null)
+							PhonemeSave.saveToDirectory(temp, new File(temp.path));
+					}
+					break;
 				}
 				}
 			}

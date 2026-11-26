@@ -25,7 +25,7 @@ public class Peak_t{
 	Peak_t(){
 	}
 	
-	Peak_t(short pkfreq, short pkheight, short pkwidth, short pkright, short klt_bw, short klt_ap, short klt_bp){
+	public Peak_t(short pkfreq, short pkheight, short pkwidth, short pkright, short klt_bw, short klt_ap, short klt_bp){
 		this.pkfreq = pkfreq;
 		this.pkheight = pkheight;
 		this.pkwidth = pkwidth;

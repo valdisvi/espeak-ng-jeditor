@@ -49,6 +49,14 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetSpec
 
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSaveSpectSeq
+ * Signature: (Lorg/espeakng/jeditor/jni/SpectSeq;Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpectSeq
+  (JNIEnv *, jclass, jobject, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeTextToPhonemes
  * Signature: (Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;
  */

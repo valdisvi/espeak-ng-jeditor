@@ -47,6 +47,7 @@ public class Frame {
 		length = frames.length;
 		dx = frames.dx;
 		nx = frames.nx;
+		amp_adjust = frames.amp_adjust;
 		//markers are stored in integer bits 1(true) & 0(false)
 		for (int i = 0; i < 8; i++) {		
 			if (((frames.markers >> i) & 1) == 1) {

@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <errno.h>
+#include <unistd.h>
 
 #include <jni.h>
 
@@ -196,19 +198,50 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetSpec
 
 	SpectSeq *spect = SpectSeqCreate();
 
+	if (spect == NULL)
+		return ENOMEM;
+
 	espeak_ng_STATUS status;
 
 // create native C string ( char * ) from jstring
 	const char *nativeString = (*env)->GetStringUTFChars(env, jFileName, 0);
 
+	if (nativeString == NULL) {
+		SpectSeqDestroy(spect);
+		return ENOMEM;
+	}
+
 	status = LoadSpectSeq(spect, nativeString); // LoadSpecSeq is eSpeak function, that IS NOT in original eSpeak API
+
+	if (status != ENS_OK) {
+//release string after using it
+		(*env)->ReleaseStringUTFChars(env, jFileName, nativeString);
+		SpectSeqDestroy(spect);
+		return status;
+	}
+
+	/* LoadSpectSeq() in espeak-ng does not NUL-terminate spect->name, so use
+	 * the file name instead (this is also what espeakedit displays). Strip the
+	 * extension, matching wxFileName::GetName(). */
+	const char *baseName = strrchr(nativeString, '/');
+	baseName = (baseName != NULL) ? baseName + 1 : nativeString;
+	size_t nameLen = strlen(baseName);
+	const char *dot = strrchr(baseName, '.');
+	if ((dot != NULL) && (dot != baseName))
+		nameLen = (size_t) (dot - baseName);
+	char *leafName = malloc(nameLen + 1);
+	if (leafName == NULL) {
+		(*env)->ReleaseStringUTFChars(env, jFileName, nativeString);
+		SpectSeqDestroy(spect);
+		return ENOMEM;
+	}
+	memcpy(leafName, baseName, nameLen);
+	leafName[nameLen] = '\0';
+	jstring jName = (*env)->NewStringUTF(env, leafName);
+	free(leafName);
 
 //release string after using it
 	(*env)->ReleaseStringUTFChars(env, jFileName, nativeString);
-
-	if (status != ENS_OK) {
-		return status;
-	}
 
 	jclass jSpectClass = (*env)->GetObjectClass(env, jSpect); // get pointer to object class
 
@@ -227,8 +260,7 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetSpec
 // set String name;
 	fieldID = (*env)->GetFieldID(env, jSpectClass, "name",
 			"Ljava/lang/String;"); // Ljava/lang/String; for String
-	jstring newString = (*env)->NewStringUTF(env, spect->name);
-	(*env)->SetObjectField(env, jSpect, fieldID, newString);
+	(*env)->SetObjectField(env, jSpect, fieldID, jName);
 
 // set SpectFrame[] frames;
 // as this is array of quite complex objects, creating them is not so straightforward
@@ -445,6 +477,7 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetSpec
 	fieldID = (*env)->GetFieldID(env, jSpectClass, "file_format", "I"); // I for int
 	(*env)->SetIntField(env, jSpect, fieldID, spect->file_format);
 // if everything was ok return 0
+	SpectSeqDestroy(spect);
 	return ENS_OK;
 
 }
@@ -718,6 +751,475 @@ cleanup:
 		(*env)->ReleaseStringUTFChars(env, jLanguage, language);
 	(*env)->ReleaseStringUTFChars(env, jPhonemes, phonemes);
 	return result;
+}
+
+/*
+ * ---------------------------------------------------------------------------
+ * Saving spectral (phoneme) files.
+ *
+ * The on-disk format is the one written by espeakedit's SpectSeq::Save() and
+ * SpectFrame::Save(). Note that the four per-frame floating point values are
+ * stored as 10-byte big-endian 80-bit x87 extended precision numbers, which is
+ * why writing plain 8-byte doubles cannot produce a valid file.
+ * ---------------------------------------------------------------------------
+ */
+
+typedef struct {
+	jfieldID numframes;
+	jfieldID amplitude;
+	jfieldID name;
+	jfieldID frames;
+} spect_fields_t;
+
+typedef struct {
+	jfieldID keyframe;
+	jfieldID amp_adjust;
+	jfieldID time;
+	jfieldID pitch;
+	jfieldID length;
+	jfieldID dx;
+	jfieldID nx;
+	jfieldID markers;
+	jfieldID spect;
+	jfieldID klaat_param;
+	jfieldID formants;
+	jfieldID peaks;
+} frame_fields_t;
+
+typedef struct {
+	jfieldID freq;
+	jfieldID bandw;
+} formant_fields_t;
+
+typedef struct {
+	jfieldID pkfreq;
+	jfieldID pkheight;
+	jfieldID pkwidth;
+	jfieldID pkright;
+	jfieldID klt_bw;
+	jfieldID klt_ap;
+	jfieldID klt_bp;
+} peak_fields_t;
+
+static void save_write_u16le(FILE *stream, unsigned int value)
+{
+	unsigned char bytes[2];
+	bytes[0] = (unsigned char) (value & 0xff);
+	bytes[1] = (unsigned char) ((value >> 8) & 0xff);
+	fwrite(bytes, 1, sizeof(bytes), stream);
+}
+
+static void save_write_u32le(FILE *stream, uint32_t value)
+{
+	unsigned char bytes[4];
+	bytes[0] = (unsigned char) (value & 0xff);
+	bytes[1] = (unsigned char) ((value >> 8) & 0xff);
+	bytes[2] = (unsigned char) ((value >> 16) & 0xff);
+	bytes[3] = (unsigned char) ((value >> 24) & 0xff);
+	fwrite(bytes, 1, sizeof(bytes), stream);
+}
+
+/*
+ * Writes an IEEE 754 double as a 10-byte big-endian 80-bit extended precision
+ * number. This is the inverse of espeak-ng's ieee_extended_to_double().
+ */
+static void save_write_ieee80_be(FILE *stream, double value)
+{
+	unsigned char bytes[10];
+	uint64_t bits;
+	int sign;
+	int exponent;
+	uint64_t fraction;
+	int extended_exponent;
+	uint64_t mantissa;
+	int i;
+
+	memcpy(&bits, &value, sizeof(bits));
+	sign = (int) ((bits >> 63) & 1);
+	exponent = (int) ((bits >> 52) & 0x7ff);
+	fraction = bits & 0xfffffffffffffULL;
+
+	if (exponent == 0) {
+		if (fraction == 0) {
+			memset(bytes, 0, sizeof(bytes));
+			if (sign)
+				bytes[0] = 0x80;
+			fwrite(bytes, 1, sizeof(bytes), stream);
+			return;
+		}
+		/* Double subnormal: normalize the significand. */
+		extended_exponent = 1 - 1023;
+		while ((fraction & (1ULL << 52)) == 0) {
+			fraction <<= 1;
+			extended_exponent--;
+		}
+		mantissa = fraction << 11;
+		extended_exponent += 16383;
+	} else if (exponent == 0x7ff) {
+		mantissa = (fraction == 0) ? 0x8000000000000000ULL
+				: 0xc000000000000000ULL;
+		extended_exponent = 0x7fff;
+	} else {
+		mantissa = (fraction | (1ULL << 52)) << 11;
+		extended_exponent = exponent - 1023 + 16383;
+	}
+
+	bytes[0] = (unsigned char) ((sign << 7) | ((extended_exponent >> 8) & 0x7f));
+	bytes[1] = (unsigned char) (extended_exponent & 0xff);
+	for (i = 0; i < 8; i++)
+		bytes[2 + i] = (unsigned char) ((mantissa >> (56 - 8 * i)) & 0xff);
+
+	fwrite(bytes, 1, sizeof(bytes), stream);
+}
+
+static int load_spect_fields(JNIEnv *env, jclass clazz, spect_fields_t *fields)
+{
+	fields->numframes = (*env)->GetFieldID(env, clazz, "numframes", "I");
+	fields->amplitude = (*env)->GetFieldID(env, clazz, "amplitude", "S");
+	fields->name = (*env)->GetFieldID(env, clazz, "name", "Ljava/lang/String;");
+	fields->frames = (*env)->GetFieldID(env, clazz, "frames",
+			"[Lorg/espeakng/jeditor/jni/SpectFrame;");
+	return (fields->numframes && fields->amplitude && fields->name
+			&& fields->frames) ? 0 : -1;
+}
+
+static int load_frame_fields(JNIEnv *env, jclass clazz, frame_fields_t *fields)
+{
+	fields->keyframe = (*env)->GetFieldID(env, clazz, "keyframe", "I");
+	fields->amp_adjust = (*env)->GetFieldID(env, clazz, "amp_adjust", "S");
+	fields->time = (*env)->GetFieldID(env, clazz, "time", "F");
+	fields->pitch = (*env)->GetFieldID(env, clazz, "pitch", "F");
+	fields->length = (*env)->GetFieldID(env, clazz, "length", "F");
+	fields->dx = (*env)->GetFieldID(env, clazz, "dx", "F");
+	fields->nx = (*env)->GetFieldID(env, clazz, "nx", "I");
+	fields->markers = (*env)->GetFieldID(env, clazz, "markers", "S");
+	fields->spect = (*env)->GetFieldID(env, clazz, "spect", "[I");
+	fields->klaat_param = (*env)->GetFieldID(env, clazz, "klaat_param", "[S");
+	fields->formants = (*env)->GetFieldID(env, clazz, "formants",
+			"[Lorg/espeakng/jeditor/jni/Formant_t;");
+	fields->peaks = (*env)->GetFieldID(env, clazz, "peaks",
+			"[Lorg/espeakng/jeditor/jni/Peak_t;");
+	return (fields->keyframe && fields->amp_adjust && fields->time
+			&& fields->pitch && fields->length && fields->dx && fields->nx
+			&& fields->markers && fields->spect && fields->klaat_param
+			&& fields->formants && fields->peaks) ? 0 : -1;
+}
+
+static int load_formant_fields(JNIEnv *env, jclass clazz,
+		formant_fields_t *fields)
+{
+	fields->freq = (*env)->GetFieldID(env, clazz, "freq", "S");
+	fields->bandw = (*env)->GetFieldID(env, clazz, "bandw", "S");
+	return (fields->freq && fields->bandw) ? 0 : -1;
+}
+
+static int load_peak_fields(JNIEnv *env, jclass clazz, peak_fields_t *fields)
+{
+	fields->pkfreq = (*env)->GetFieldID(env, clazz, "pkfreq", "S");
+	fields->pkheight = (*env)->GetFieldID(env, clazz, "pkheight", "S");
+	fields->pkwidth = (*env)->GetFieldID(env, clazz, "pkwidth", "S");
+	fields->pkright = (*env)->GetFieldID(env, clazz, "pkright", "S");
+	fields->klt_bw = (*env)->GetFieldID(env, clazz, "klt_bw", "S");
+	fields->klt_ap = (*env)->GetFieldID(env, clazz, "klt_ap", "S");
+	fields->klt_bp = (*env)->GetFieldID(env, clazz, "klt_bp", "S");
+	return (fields->pkfreq && fields->pkheight && fields->pkwidth
+			&& fields->pkright && fields->klt_bw && fields->klt_ap
+			&& fields->klt_bp) ? 0 : -1;
+}
+
+static void save_write_formant(JNIEnv *env, FILE *stream, jobject formant,
+		const formant_fields_t *fields)
+{
+	if (formant == NULL) {
+		save_write_u16le(stream, 0);
+		save_write_u16le(stream, 0);
+		return;
+	}
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env,
+			formant, fields->freq));
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env,
+			formant, fields->bandw));
+}
+
+static void save_write_peak(JNIEnv *env, FILE *stream, jobject peak,
+		const peak_fields_t *fields, int keyframe)
+{
+	if (peak == NULL) {
+		int i;
+		for (i = 0; i < 7; i++)
+			save_write_u16le(stream, 0);
+		return;
+	}
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env, peak,
+			fields->pkfreq));
+	save_write_u16le(stream, keyframe
+			? (unsigned short) (*env)->GetShortField(env, peak, fields->pkheight)
+			: 0);
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env, peak,
+			fields->pkwidth));
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env, peak,
+			fields->pkright));
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env, peak,
+			fields->klt_bw));
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env, peak,
+			fields->klt_ap));
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env, peak,
+			fields->klt_bp));
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSaveSpectSeq
+ * Signature: (Lorg/espeakng/jeditor/jni/SpectSeq;Ljava/lang/String;)I
+ *
+ * Saves the given SpectSeq in the espeak-ng spectral file format. Files are
+ * written as "format 2" (SPECTSQ2, including Klatt data) like espeakedit does.
+ * Returns 0 on success, non-zero on failure.
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpectSeq(
+		JNIEnv *env, jclass clazz, jobject jSpect, jstring jFileName)
+{
+	int status = -1;
+	FILE *stream = NULL;
+	const char *path = NULL;
+	char *tempPath = NULL;
+	const char *name = NULL;
+	jstring jNameObject = NULL;
+	jobjectArray jFrames = NULL;
+	jclass spectClass = NULL;
+	jclass frameClass = NULL;
+	jclass formantClass = NULL;
+	jclass peakClass = NULL;
+	spect_fields_t spectFields;
+	frame_fields_t frameFields;
+	formant_fields_t formantFields;
+	peak_fields_t peakFields;
+	int frameCount = 0;
+	int i;
+
+	(void) clazz;
+
+	if ((jSpect == NULL) || (jFileName == NULL))
+		return -1;
+
+	path = (*env)->GetStringUTFChars(env, jFileName, NULL);
+	if (path == NULL)
+		return -1;
+
+	/* Write to a temporary file first so that a failed save never truncates or
+	 * corrupts an existing phoneme file. */
+	size_t tempLen = strlen(path) + 32;
+	tempPath = malloc(tempLen);
+	if (tempPath == NULL) {
+		status = ENOMEM;
+		goto done;
+	}
+	snprintf(tempPath, tempLen, "%s.tmp%d", path, (int) getpid());
+
+	stream = fopen(tempPath, "wb");
+	if (stream == NULL) {
+		status = (errno != 0) ? errno : -1;
+		goto done;
+	}
+
+	spectClass = (*env)->GetObjectClass(env, jSpect);
+	frameClass = (*env)->FindClass(env, "org/espeakng/jeditor/jni/SpectFrame");
+	formantClass = (*env)->FindClass(env, "org/espeakng/jeditor/jni/Formant_t");
+	peakClass = (*env)->FindClass(env, "org/espeakng/jeditor/jni/Peak_t");
+	if ((spectClass == NULL) || (frameClass == NULL) || (formantClass == NULL)
+			|| (peakClass == NULL))
+		goto done;
+
+	if ((load_spect_fields(env, spectClass, &spectFields) != 0)
+			|| (load_frame_fields(env, frameClass, &frameFields) != 0)
+			|| (load_formant_fields(env, formantClass, &formantFields) != 0)
+			|| (load_peak_fields(env, peakClass, &peakFields) != 0))
+		goto done;
+
+	jFrames = (jobjectArray) (*env)->GetObjectField(env, jSpect,
+			spectFields.frames);
+	frameCount = (*env)->GetIntField(env, jSpect, spectFields.numframes);
+	if (jFrames != NULL) {
+		jsize arrayLength = (*env)->GetArrayLength(env, jFrames);
+		if (frameCount > arrayLength)
+			frameCount = arrayLength;
+	} else {
+		frameCount = 0;
+	}
+	if (frameCount < 0)
+		frameCount = 0;
+
+	jNameObject = (jstring) (*env)->GetObjectField(env, jSpect,
+			spectFields.name);
+	if (jNameObject != NULL) {
+		name = (*env)->GetStringUTFChars(env, jNameObject, NULL);
+		if (name == NULL)
+			goto done;
+	} else {
+		name = "";
+	}
+
+	/* Header: FILEID1, FILEID2 (format 2), name, frame count, amplitude,
+	 * max_y (0 = automatic), spare. */
+	save_write_u32le(stream, FILEID1_SPECTSEQ);
+	save_write_u32le(stream, FILEID2_SPECTSQ2);
+	save_write_u32le(stream, (uint32_t) (strlen(name) + 1));
+	if (name[0] != '\0')
+		fwrite(name, 1, strlen(name), stream);
+	fputc('\0', stream);
+	save_write_u16le(stream, (unsigned int) frameCount);
+	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env, jSpect,
+			spectFields.amplitude));
+	save_write_u16le(stream, 0); /* max_y */
+	save_write_u16le(stream, 0); /* spare */
+
+	for (i = 0; i < frameCount; i++) {
+		jobject jFrame = (*env)->GetObjectArrayElement(env, jFrames, i);
+		jobjectArray jFormants;
+		jobjectArray jPeaks;
+		jshortArray jKlatt;
+		jintArray jSpectValues;
+		jint keyframe;
+		jint nx;
+		int formantCount = 0;
+		int peakCount = 0;
+		int spectCount = 0;
+		int writtenNx;
+		int p;
+
+		if (jFrame == NULL) {
+			status = -1;
+			goto done;
+		}
+
+		keyframe = (*env)->GetIntField(env, jFrame, frameFields.keyframe);
+		nx = (*env)->GetIntField(env, jFrame, frameFields.nx);
+
+		jSpectValues = (jintArray) (*env)->GetObjectField(env, jFrame,
+				frameFields.spect);
+		if (jSpectValues != NULL)
+			spectCount = (*env)->GetArrayLength(env, jSpectValues);
+		writtenNx = (nx < spectCount) ? nx : spectCount;
+		if (writtenNx < 0)
+			writtenNx = 0;
+
+		save_write_ieee80_be(stream,
+				(*env)->GetFloatField(env, jFrame, frameFields.time));
+		save_write_ieee80_be(stream,
+				(*env)->GetFloatField(env, jFrame, frameFields.pitch));
+		save_write_ieee80_be(stream,
+				(*env)->GetFloatField(env, jFrame, frameFields.length));
+		save_write_ieee80_be(stream,
+				(*env)->GetFloatField(env, jFrame, frameFields.dx));
+
+		save_write_u16le(stream, (unsigned int) writtenNx);
+		save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env,
+				jFrame, frameFields.markers));
+		save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env,
+				jFrame, frameFields.amp_adjust));
+		save_write_u16le(stream, 0); /* format 2 spare */
+		save_write_u16le(stream, 0); /* format 2 spare */
+
+		jFormants = (jobjectArray) (*env)->GetObjectField(env, jFrame,
+				frameFields.formants);
+		if (jFormants != NULL)
+			formantCount = (*env)->GetArrayLength(env, jFormants);
+		jPeaks = (jobjectArray) (*env)->GetObjectField(env, jFrame,
+				frameFields.peaks);
+		if (jPeaks != NULL)
+			peakCount = (*env)->GetArrayLength(env, jPeaks);
+
+		for (p = 0; p < N_PEAKS; p++) {
+			jobject formant = NULL;
+			jobject peak = NULL;
+
+			if ((jFormants != NULL) && (p < formantCount))
+				formant = (*env)->GetObjectArrayElement(env, jFormants, p);
+			save_write_formant(env, stream, formant, &formantFields);
+			if (formant != NULL)
+				(*env)->DeleteLocalRef(env, formant);
+
+			if ((jPeaks != NULL) && (p < peakCount))
+				peak = (*env)->GetObjectArrayElement(env, jPeaks, p);
+			save_write_peak(env, stream, peak, &peakFields, keyframe != 0);
+			if (peak != NULL)
+				(*env)->DeleteLocalRef(env, peak);
+		}
+
+		jKlatt = (jshortArray) (*env)->GetObjectField(env, jFrame,
+				frameFields.klaat_param);
+		if (jKlatt != NULL) {
+			jsize klattCount = (*env)->GetArrayLength(env, jKlatt);
+			jshort *klattValues = (*env)->GetShortArrayElements(env, jKlatt,
+					NULL);
+			for (p = 0; p < N_KLATTP2; p++) {
+				unsigned short value = 0;
+				if ((klattValues != NULL) && (p < klattCount))
+					value = (unsigned short) klattValues[p];
+				save_write_u16le(stream, value);
+			}
+			if (klattValues != NULL)
+				(*env)->ReleaseShortArrayElements(env, jKlatt, klattValues,
+						JNI_ABORT);
+		} else {
+			for (p = 0; p < N_KLATTP2; p++)
+				save_write_u16le(stream, 0);
+		}
+
+		if ((jSpectValues != NULL) && (writtenNx > 0)) {
+			jint *spectValues = (*env)->GetIntArrayElements(env, jSpectValues,
+					NULL);
+			if (spectValues == NULL) {
+				status = -1;
+				goto done;
+			}
+			for (p = 0; p < writtenNx; p++)
+				save_write_u16le(stream, (unsigned short) spectValues[p]);
+			(*env)->ReleaseIntArrayElements(env, jSpectValues, spectValues,
+					JNI_ABORT);
+		}
+
+		if (jFormants != NULL)
+			(*env)->DeleteLocalRef(env, jFormants);
+		if (jPeaks != NULL)
+			(*env)->DeleteLocalRef(env, jPeaks);
+		if (jKlatt != NULL)
+			(*env)->DeleteLocalRef(env, jKlatt);
+		if (jSpectValues != NULL)
+			(*env)->DeleteLocalRef(env, jSpectValues);
+		(*env)->DeleteLocalRef(env, jFrame);
+
+		if (ferror(stream)) {
+			status = (errno != 0) ? errno : -1;
+			goto done;
+		}
+	}
+
+	if (ferror(stream)) {
+		status = (errno != 0) ? errno : -1;
+		goto done;
+	}
+	status = 0;
+
+done:
+	if ((name != NULL) && (jNameObject != NULL))
+		(*env)->ReleaseStringUTFChars(env, jNameObject, name);
+	if (stream != NULL) {
+		if ((fclose(stream) != 0) && (status == 0))
+			status = (errno != 0) ? errno : -1;
+	}
+	if (tempPath != NULL) {
+		if (status == 0) {
+			if (rename(tempPath, path) != 0)
+				status = (errno != 0) ? errno : -1;
+		}
+		if (status != 0)
+			remove(tempPath);
+		free(tempPath);
+	}
+	if (path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jFileName, path);
+	return status;
 }
 
 // main is only used for testing
