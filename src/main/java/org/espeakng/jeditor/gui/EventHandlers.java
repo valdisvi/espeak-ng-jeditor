@@ -2,7 +2,6 @@ package org.espeakng.jeditor.gui;
 
 import javax.swing.*;
 import java.awt.Component;
-import java.awt.FlowLayout;
 import java.awt.Desktop;
 import java.awt.Graphics2D;
 import java.awt.event.ActionEvent;
@@ -17,7 +16,6 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -35,11 +33,10 @@ import org.espeakng.jeditor.data.PhonemeLoad;
 import org.espeakng.jeditor.data.PhonemeSave;
 import org.espeakng.jeditor.data.VowelChart;
 
-import org.espeakng.jeditor.data.ProsodyPanel;
+import org.espeakng.jeditor.data.ProsodyGraph;
 import org.espeakng.jeditor.data.ProsodyPhoneme;
 import org.espeakng.jeditor.jni.ESpeakService;
 import org.espeakng.jeditor.utils.Utilities;
-import org.espeakng.jeditor.utils.WrapLayout;
 
 
 
@@ -57,7 +54,6 @@ public class EventHandlers {
 	private JFileChooser fileChooser;
 	private Preferences prefs;
     private String dataPath = new File("../espeak-ng").getAbsolutePath();
-    private JScrollPane scrollPane;
     
     // Need a getter for tests
     public static Map<Command, File> getFolders() {
@@ -355,6 +351,8 @@ public class EventHandlers {
 		@Override
 		public void actionPerformed(ActionEvent e) {
 			espeakNg.makeAction(action);
+			if (action == Command.TRANSLATE)
+				updateProsodyTab(mainW.textAreaIn.getText(), espeakNg.getVoiceFromSelection());
 		}
 		
 	}
@@ -370,27 +368,99 @@ public class EventHandlers {
 		String text = espeakNg.getText(Command.SPEAK);
 
 		startSpeaking(text, voice, speedVoice);
-
-		String data = ESpeakService.getProsodyData(text, "mb-en1", dataPath);
-		
-		JPanel mg = new JPanel();
-		WrapLayout wl = new WrapLayout(FlowLayout.LEFT, 0, 0);
-		mg.setLayout(wl);
-		
-		ArrayList<ProsodyPhoneme> prosodyPhonemes = (ArrayList<ProsodyPhoneme>) Utilities.getProsodyData(data);
-
-		for (ProsodyPhoneme prosodyPhoneme : prosodyPhonemes)
-			mg.add(new ProsodyPanel(prosodyPhoneme));
-					
-		MainWindow.tabbedPaneGraphs.remove(scrollPane);
-		
-		scrollPane = new JScrollPane(mg);
-		scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        scrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
-        scrollPane.setPreferredSize(MainWindow.tabbedPaneGraphs.getPreferredSize());
-        
-		MainWindow.tabbedPaneGraphs.add("Prosody", scrollPane);
+		updateProsodyInBackground(text, voice);
 	};
+
+	/**
+	 * Builds the prosody graph for {@code text} and shows it in the Prosody
+	 * tab. This is called from the Translate action, so the graph describes
+	 * exactly the phoneme text which appeared in the lower text area.
+	 */
+	private void updateProsodyTab(String text, String voice) {
+		if (text == null || text.trim().isEmpty())
+			return;
+
+		showProsodyTab(loadProsodyPhonemes(text, voice));
+	}
+
+	private List<ProsodyPhoneme> loadProsodyPhonemes(String text, String voice) {
+		String translated = joinPhonemeLines(ESpeakService.nativeTextToPhonemes(text, voice));
+		String trace = ESpeakService.getProsodyTrace(text, voice, dataPath);
+		List<ProsodyPhoneme> prosodyPhonemes = Utilities.getProsodyPhonemes(translated, trace);
+
+		if (prosodyPhonemes.isEmpty()) {
+			// Fall back to the old MBROLA trace when no audio could be
+			// captured. This also keeps the graph usable with older libraries.
+			prosodyPhonemes = Utilities.getProsodyData(
+					ESpeakService.getProsodyData(text, "mb-en1", dataPath));
+		}
+
+		return prosodyPhonemes;
+	}
+
+	/**
+	 * Updates the prosody tab after the Speak thread has been started. The
+	 * espeak-ng calls are synchronized, so this work runs off the EDT.
+	 */
+	private void updateProsodyInBackground(String text, String voice) {
+		Thread thread = new Thread(() -> {
+			try {
+				List<ProsodyPhoneme> prosodyPhonemes = loadProsodyPhonemes(text, voice);
+				if (!prosodyPhonemes.isEmpty())
+					SwingUtilities.invokeLater(() -> showProsodyTab(prosodyPhonemes));
+			} catch (RuntimeException e) {
+				logger.warn("Could not build the prosody graph", e);
+			}
+		}, "espeak-prosody");
+		thread.start();
+	}
+
+	private void showProsodyTab(List<ProsodyPhoneme> prosodyPhonemes) {
+		ProsodyGraph graph = new ProsodyGraph(prosodyPhonemes);
+		JScrollPane pane = new JScrollPane(graph, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+				JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+		pane.setBorder(null);
+		pane.getVerticalScrollBar().setUnitIncrement(16);
+
+		int existingTab = findTab("Prosody");
+		if (existingTab >= 0) {
+			MainWindow.tabbedPaneGraphs.remove(existingTab);
+			MainWindow.tabbedPaneGraphs.insertTab("Prosody", null, pane, null, existingTab);
+			MainWindow.tabbedPaneGraphs.setSelectedIndex(existingTab);
+		} else {
+			MainWindow.tabbedPaneGraphs.addTab("Prosody", pane);
+			MainWindow.tabbedPaneGraphs.setSelectedComponent(pane);
+		}
+
+		// The preferred height depends on how the phonemes wrap, which in
+		// turn depends on the viewport width. Re-query it after layout.
+		SwingUtilities.invokeLater(() -> {
+			graph.revalidate();
+			graph.repaint();
+		});
+	}
+
+	private static int findTab(String title) {
+		for (int i = 0; i < MainWindow.tabbedPaneGraphs.getTabCount(); i++) {
+			if (title.equals(MainWindow.tabbedPaneGraphs.getTitleAt(i)))
+				return i;
+		}
+		return -1;
+	}
+
+	private static String joinPhonemeLines(String[] lines) {
+		if (lines == null)
+			return "";
+		StringBuilder builder = new StringBuilder();
+		for (String line : lines) {
+			if (line == null)
+				continue;
+			if (builder.length() > 0)
+				builder.append('\n');
+			builder.append(line);
+		}
+		return builder.toString();
+	}
 
 	ActionListener speakFile = (ActionEvent arg0) -> {
 		String voice = espeakNg.getVoiceFromSelection();

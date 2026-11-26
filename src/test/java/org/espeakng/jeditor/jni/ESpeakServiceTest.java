@@ -48,6 +48,19 @@ public class ESpeakServiceTest {
 	}
 
 	@Test
+	public void testNativeGetProsodyTrace() {
+		String text = "Hello world";
+		String trace = ESpeakService.getProsodyTrace(text, "en", new java.io.File("../espeak-ng").getAbsolutePath());
+		if (trace.isEmpty()) {
+			log.warn("No espeak-ng data available, skipping prosody trace test");
+			return;
+		}
+		assertTrue("Expected tab separated trace lines", trace.contains("\t"));
+		assertTrue("Expected the first word to be present", trace.startsWith("h\t"));
+		assertTrue("Expected a measured pitch value", trace.contains(":"));
+	}
+
+	@Test
 	public void testGetSpectSeq() {
 		SpectSeq s = new SpectSeq();
 		ESpeakService.nativeGetSpectSeq(s, "../espeak-ng/phsource/b/b");

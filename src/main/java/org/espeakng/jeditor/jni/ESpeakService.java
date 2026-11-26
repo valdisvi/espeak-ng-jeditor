@@ -81,6 +81,24 @@ public class ESpeakService {
 	public static synchronized native String nativeGetProsodyData(String text, String language, String dataPath);
 
 	/**
+	 * Returns a prosody trace built from the audio which espeak-ng generates
+	 * for the given text. Unlike {@link #nativeGetProsodyData} this does not
+	 * require an MBROLA voice: the phoneme alignment and the synthesized
+	 * waveform are captured through the public espeak-ng output hooks.
+	 *
+	 * <p>Each line contains the phoneme name, its eSpeak type, its duration in
+	 * milliseconds and a measured pitch contour encoded as
+	 * {@code percent:pitchHz} pairs, all separated by tabs. The lines are in
+	 * speaking order.</p>
+	 *
+	 * @param text     text to translate
+	 * @param language voice/language name
+	 * @param dataPath directory which contains {@code espeak-ng-data}, or null
+	 * @return prosody trace, never null
+	 */
+	public static synchronized native String nativeGetProsodyTrace(String text, String language, String dataPath);
+
+	/**
 	 * Compiles a pronunciation dictionary directly through the espeak-ng API.
 	 *
 	 * @param sourceDir directory containing {@code <dictionaryName>_rules.txt}
@@ -250,6 +268,21 @@ public class ESpeakService {
 	public static String getProsodyData(String text, String language, String dataPath) {
 		String data = nativeGetProsodyData(text, language, dataPath);
 		return data == null ? "" : data;
+	}
+
+	/**
+	 * Returns a phoneme-aligned, pitch-annotated prosody trace for the given
+	 * text, or an empty string when no data could be produced.
+	 */
+	public static String getProsodyTrace(String text, String language, String dataPath) {
+		try {
+			String data = nativeGetProsodyTrace(text, language, dataPath);
+			return data == null ? "" : data;
+		} catch (UnsatisfiedLinkError e) {
+			// Older espeak-ng libraries may not export the output hooks yet.
+			logger.warn("Prosody trace is not available in this espeak-ng library", e);
+			return "";
+		}
 	}
 
 	public static boolean compileDictionary(String sourceDir, String dictionaryName, int flags,

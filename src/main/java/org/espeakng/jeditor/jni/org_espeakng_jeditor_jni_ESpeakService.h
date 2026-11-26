@@ -41,6 +41,14 @@ JNIEXPORT jstring JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetP
 
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeGetProsodyTrace
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetProsodyTrace
+  (JNIEnv *, jclass, jstring, jstring, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeCompileDictionary
  * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)I
  */

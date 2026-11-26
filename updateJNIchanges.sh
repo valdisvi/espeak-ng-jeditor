@@ -40,7 +40,7 @@ gcc -Wall -fPIC -O -std=c99 -g \
 echo "Compiling libespeakservice.so shared library..."
 # libespeak-ng.so is usually only installed with its versioned name, so prefer
 # the explicitly named shared object over the static archive.
-gcc -shared ${cdir}/lib/eSpeakService.o -l:libespeak-ng.so.1 -o ${cdir}/lib/libespeakservice.so || exit 1
+gcc -shared ${cdir}/lib/eSpeakService.o -l:libespeak-ng.so.1 -lm -o ${cdir}/lib/libespeakservice.so || exit 1
 
 echo "Copying libraries from lib to .lib"
 cp -a lib/. .lib/

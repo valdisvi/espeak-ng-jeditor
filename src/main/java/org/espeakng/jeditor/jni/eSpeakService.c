@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <math.h>
 #include <errno.h>
 #include <unistd.h>
 
@@ -1319,6 +1320,251 @@ cleanup:
 	return result;
 }
 
+
+/*
+ * Prosody capture used by nativeGetProsodyTrace().
+ *
+ * eSpeak NG exposes output hooks from the public API.  The phoneme hook is
+ * called for every phoneme in speaking order and the three sample hooks are
+ * called for every generated sample.  Counting the samples between phoneme
+ * callbacks gives real phoneme durations, while the voiced samples can be
+ * used to measure the actual pitch contour.
+ */
+typedef struct {
+	char name[24];
+	int type;
+	long start;
+	long end;
+	int *pitch;
+	int n_pitch;
+} prosody_phoneme;
+
+typedef struct {
+	prosody_phoneme *phonemes;
+	int count;
+	int capacity;
+	short *samples;
+	long sample_count;
+	long sample_capacity;
+} prosody_capture;
+
+static prosody_capture *active_prosody_capture = NULL;
+
+static int prosody_reserve_phonemes(prosody_capture *capture)
+{
+	prosody_phoneme *new_phonemes;
+	int new_capacity;
+
+	if (capture->count < capture->capacity)
+		return 0;
+
+	new_capacity = capture->capacity ? capture->capacity * 2 : 64;
+	new_phonemes = realloc(capture->phonemes, (size_t) new_capacity * sizeof(*new_phonemes));
+	if (new_phonemes == NULL)
+		return -1;
+
+	capture->phonemes = new_phonemes;
+	capture->capacity = new_capacity;
+	return 0;
+}
+
+static int prosody_store_sample(short sample)
+{
+	prosody_capture *capture = active_prosody_capture;
+	short *new_samples;
+	long new_capacity;
+
+	if (capture == NULL)
+		return 0;
+
+	if (capture->sample_count >= capture->sample_capacity) {
+		new_capacity = capture->sample_capacity ? capture->sample_capacity * 2 : 65536;
+		new_samples = realloc(capture->samples, (size_t) new_capacity * sizeof(*new_samples));
+		if (new_samples == NULL)
+			return -1;
+		capture->samples = new_samples;
+		capture->sample_capacity = new_capacity;
+	}
+
+	capture->samples[capture->sample_count++] = sample;
+	return 0;
+}
+
+static void prosody_hook_silence(short sample)
+{
+	prosody_store_sample(sample);
+}
+
+static void prosody_hook_voiced(short sample)
+{
+	prosody_store_sample(sample);
+}
+
+static void prosody_hook_unvoiced(short sample)
+{
+	prosody_store_sample(sample);
+}
+
+static void prosody_hook_phoneme(char *name, int type)
+{
+	prosody_capture *capture = active_prosody_capture;
+	prosody_phoneme *phoneme;
+
+	if (capture == NULL)
+		return;
+
+	if (capture->count > 0)
+		capture->phonemes[capture->count - 1].end = capture->sample_count;
+
+	if (prosody_reserve_phonemes(capture) != 0)
+		return;
+
+	phoneme = &capture->phonemes[capture->count++];
+	memset(phoneme, 0, sizeof(*phoneme));
+	snprintf(phoneme->name, sizeof(phoneme->name), "%s", (name != NULL) ? name : "");
+	phoneme->type = type;
+	phoneme->start = capture->sample_count;
+	phoneme->end = capture->sample_count;
+}
+
+/*
+ * Estimates the fundamental frequency of each phoneme using normalized
+ * autocorrelation over 1024-sample windows.  Unvoiced windows and windows
+ * with too little energy are left without a pitch value.
+ */
+static void prosody_analyze_pitch(prosody_capture *capture, prosody_phoneme *phoneme, int sample_rate)
+{
+	const int window = 1024;
+	const int hop = 256;
+	long length = phoneme->end - phoneme->start;
+	int frames;
+	int frame;
+	int min_lag;
+	int max_lag;
+	int *pitch;
+
+	if ((capture->samples == NULL) || (phoneme->start < 0) || (phoneme->start > capture->sample_count))
+		return;
+
+	if (length > capture->sample_count - phoneme->start)
+		length = capture->sample_count - phoneme->start;
+
+	if (length < window)
+		return;
+
+	frames = (int) ((length - window) / hop) + 1;
+	pitch = calloc((size_t) frames, sizeof(*pitch));
+	if (pitch == NULL)
+		return;
+
+	min_lag = sample_rate / 400; // 400 Hz
+	max_lag = sample_rate / 60;  // 60 Hz
+	if (min_lag < 2)
+		min_lag = 2;
+	if (max_lag > window / 2)
+		max_lag = window / 2;
+
+	for (frame = 0; frame < frames; frame++) {
+		long offset = phoneme->start + (long) frame * hop;
+		double mean = 0.0;
+		double energy = 0.0;
+		double best_correlation = 0.0;
+		int best_lag = 0;
+		int lag;
+		int i;
+
+		for (i = 0; i < window; i++)
+			mean += capture->samples[offset + i];
+		mean /= window;
+
+		for (i = 0; i < window; i++) {
+			double value = capture->samples[offset + i] - mean;
+			energy += value * value;
+		}
+
+		if (sqrt(energy / window) < 80.0)
+			continue;
+
+		for (lag = min_lag; lag <= max_lag; lag++) {
+			double correlation = 0.0;
+			double energy1 = 0.0;
+			double energy2 = 0.0;
+			int limit = window - lag;
+
+			for (i = 0; i < limit; i++) {
+				double first = capture->samples[offset + i] - mean;
+				double second = capture->samples[offset + i + lag] - mean;
+				correlation += first * second;
+				energy1 += first * first;
+				energy2 += second * second;
+			}
+
+			if ((energy1 > 0.0) && (energy2 > 0.0)) {
+				double normalized = correlation / sqrt(energy1 * energy2);
+				if (normalized > best_correlation) {
+					best_correlation = normalized;
+					best_lag = lag;
+				}
+			}
+		}
+
+		if ((best_lag > 0) && (best_correlation > 0.35))
+			pitch[frame] = (sample_rate + best_lag / 2) / best_lag;
+	}
+
+	phoneme->pitch = pitch;
+	phoneme->n_pitch = frames;
+}
+
+static void prosody_free_capture(prosody_capture *capture)
+{
+	int i;
+
+	for (i = 0; i < capture->count; i++)
+		free(capture->phonemes[i].pitch);
+	free(capture->phonemes);
+	free(capture->samples);
+	memset(capture, 0, sizeof(*capture));
+}
+
+static char *prosody_build_trace(prosody_capture *capture, int sample_rate, size_t *trace_length)
+{
+	char *buffer = NULL;
+	size_t length = 0;
+	FILE *stream;
+	int i;
+
+	stream = open_memstream(&buffer, &length);
+	if (stream == NULL)
+		return NULL;
+
+	for (i = 0; i < capture->count; i++) {
+		prosody_phoneme *phoneme = &capture->phonemes[i];
+		int first_pitch = 1;
+		int frame;
+
+		fprintf(stream, "%s\t%d\t%ld\t", phoneme->name, phoneme->type,
+				(phoneme->end - phoneme->start) * 1000L / sample_rate);
+
+		for (frame = 0; frame < phoneme->n_pitch; frame++) {
+			int percent;
+			if (phoneme->pitch[frame] <= 0)
+				continue;
+			percent = (phoneme->n_pitch > 1) ? (int) ((long) frame * 100L / phoneme->n_pitch) : 50;
+			if (percent > 99)
+				percent = 99;
+			fprintf(stream, "%s%d:%d", first_pitch ? "" : " ", percent, phoneme->pitch[frame]);
+			first_pitch = 0;
+		}
+
+		fprintf(stream, "\n");
+	}
+
+	fclose(stream);
+	*trace_length = length;
+	return buffer;
+}
+
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeGetProsodyData
@@ -1384,6 +1630,95 @@ cleanup:
 	if (language != NULL)
 		(*env)->ReleaseStringUTFChars(env, jLanguage, language);
 	(*env)->ReleaseStringUTFChars(env, jText, text);
+	return result;
+}
+
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeGetProsodyTrace
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+ *
+ * Synthesizes the text through the public espeak-ng API while collecting the
+ * phoneme alignment and the generated samples.  The result is a tab-separated
+ * trace with real phoneme durations and a measured pitch contour and does not
+ * depend on MBROLA being installed.
+ */
+JNIEXPORT jstring JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetProsodyTrace(
+		JNIEnv *env, jclass clazz, jstring jText, jstring jLanguage,
+		jstring jDataPath)
+{
+	const char *text = NULL;
+	const char *language = NULL;
+	const char *data_path = NULL;
+	prosody_capture capture;
+	espeak_ng_OUTPUT_HOOKS hooks = {
+		prosody_hook_phoneme,
+		prosody_hook_silence,
+		prosody_hook_voiced,
+		prosody_hook_unvoiced
+	};
+	char *trace = NULL;
+	size_t trace_length = 0;
+	int sample_rate;
+	int i;
+	jstring result = NULL;
+
+	(void) clazz;
+
+	memset(&capture, 0, sizeof(capture));
+
+	if (jText == NULL)
+		return NULL;
+
+	text = (*env)->GetStringUTFChars(env, jText, NULL);
+	if (text == NULL)
+		goto cleanup;
+
+	if (jLanguage != NULL)
+		language = (*env)->GetStringUTFChars(env, jLanguage, NULL);
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	sample_rate = ensure_engine(data_path);
+	if (sample_rate <= 0)
+		goto cleanup;
+
+	if ((language != NULL) && (language[0] != '\0'))
+		espeak_SetVoiceByName(language);
+
+	active_prosody_capture = &capture;
+	espeak_ng_SetOutputHooks(&hooks);
+	if (espeak_Synth(text, strlen(text) + 1, 0, POS_CHARACTER, 0,
+			espeakCHARS_UTF8, NULL, NULL) == EE_OK)
+		espeak_Synchronize();
+	espeak_ng_SetOutputHooks(NULL);
+	active_prosody_capture = NULL;
+
+	if (capture.count > 0)
+		capture.phonemes[capture.count - 1].end = capture.sample_count;
+
+	for (i = 0; i < capture.count; i++)
+		prosody_analyze_pitch(&capture, &capture.phonemes[i], sample_rate);
+
+	trace = prosody_build_trace(&capture, sample_rate, &trace_length);
+	if (trace == NULL)
+		trace = strdup("");
+	(void) trace_length;
+
+	result = (*env)->NewStringUTF(env, trace);
+
+cleanup:
+	active_prosody_capture = NULL;
+	espeak_ng_SetOutputHooks(NULL);
+	free(trace);
+	prosody_free_capture(&capture);
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	if (language != NULL)
+		(*env)->ReleaseStringUTFChars(env, jLanguage, language);
+	if (text != NULL)
+		(*env)->ReleaseStringUTFChars(env, jText, text);
 	return result;
 }
 

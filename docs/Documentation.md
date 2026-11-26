@@ -73,11 +73,11 @@ StateChanged listener implemented to redraw spectrum graph at tab change.
 # PROSODY TAB
 
 
-If changes are made in the Prosody tab, then clicking Speak will speak the modified prosody while Translate will revert to the default prosody
+Clicking Translate builds the Prosody graph for the translated text: phonemes are laid out from left to right,
 
-settings for the text. Results are shown in the Prosody tab after the Speak button is clicked to speak the text. Click on a vowel phoneme which
+wrapped at word boundaries, stressed vowels are marked and the measured pitch contour is drawn over each voiced phoneme.
 
-is displayed in the Prosody tab. A red line appears under it to indicate that it has been selected.
+Clicking Speak also refreshes the same graph. The graph is currently read-only.
 	
 Useful Prosody editor shortcuts available only in prosody tab
 

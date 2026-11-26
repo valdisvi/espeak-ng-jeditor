@@ -14,9 +14,11 @@ import org.espeakng.jeditor.gui.OptionsMenuItemTest;
 import org.espeakng.jeditor.gui.ToolsMenuItemTest;
 import org.espeakng.jeditor.gui.HelpMenuItemTest;
 import org.espeakng.jeditor.data.GraphTest;
+import org.espeakng.jeditor.data.ProsodyGraphTest;
 import org.espeakng.jeditor.data.VowelChartTest;
 import org.espeakng.jeditor.jni.ESpeakServiceTest;
 import org.espeakng.jeditor.jni.TextFieldsHasRightValues;
+import org.espeakng.jeditor.utils.UtilitiesTest;
 import org.espeakng.utils.CommandUtilitiesTest;
 import org.espeakng.utils.ProcessThreadTest;
 
@@ -24,7 +26,9 @@ import org.espeakng.utils.ProcessThreadTest;
 // Keep HelpMenuItemTest last as it opens a webpage and breaks every other test that comes after it
 @SuiteClasses({
 	GraphTest.class,
+	ProsodyGraphTest.class,
 	VowelChartTest.class,
+	UtilitiesTest.class,
 	ESpeakServiceTest.class,
 	TextFieldsHasRightValues.class,
 	CommandUtilitiesTest.class,
