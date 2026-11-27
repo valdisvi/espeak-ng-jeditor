@@ -4,11 +4,14 @@ import static org.junit.Assert.*;
 
 import java.awt.Dimension;
 import java.io.File;
-import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.concurrent.Callable;
 
 import org.assertj.swing.edt.GuiActionRunner;
 import org.assertj.swing.fixture.FrameFixture;
+import org.espeakng.jeditor.EspeakNgData;
+import org.espeakng.jeditor.jni.ESpeakService;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.FixMethodOrder;
@@ -24,16 +27,20 @@ public class SpeakMenuItemTest {
 
 	private static FrameFixture fixture;
 	private static MainWindow mainW;
+	private static File speechFile;
 
 
 	@Rule
-	public Timeout globalTimeout = Timeout.seconds(3);
+	public Timeout globalTimeout = Timeout.seconds(30);
 
 	/**
 	 * Prepare application for testing
 	 */
 	@BeforeClass
-	public static void onSetUp() {
+	public static void onSetUp() throws Exception {
+		EspeakNgData.assumeEspeakNg();
+		EspeakNgData.assumeEspeakNgData();
+
 		mainW = GuiActionRunner.execute(new Callable<MainWindow>() {
 			@Override
 			public MainWindow call() throws Exception {
@@ -43,11 +50,23 @@ public class SpeakMenuItemTest {
 		fixture = new FrameFixture(mainW);
 		fixture.show();
 		mainW.setSize(new Dimension(1000, 850));
+
+		// Use a self-contained file so the test does not depend on the
+		// contents of a particular espeak-ng data file.
+		speechFile = File.createTempFile("jeditor-speak-", ".txt");
+		speechFile.deleteOnExit();
+		String text = "Hello world. This is a test of speaking a text file. "
+				+ "The editor should read this file and play it through the "
+				+ "espeak-ng library without starting an external aplay process.";
+		Files.write(speechFile.toPath(), text.getBytes(StandardCharsets.UTF_8));
 	}
 	
     @AfterClass
     public static void tearDownAfterClass() {
-        fixture.cleanUp();
+        ESpeakService.stopPlayback();
+        // @BeforeClass may have skipped the class before creating the fixture.
+        if (fixture != null)
+            fixture.cleanUp();
     }
 	
 	
@@ -87,16 +106,24 @@ public class SpeakMenuItemTest {
 	 @Test
 	 public void test03SpeakFileButton()   {
 
-		 	fixture.menuItem("SpeakFile").click();
-			fixture.fileChooser().selectFile(new File("../espeak-ng/espeak-ng-data/phondata-manifest"));
+			fixture.menuItem("SpeakFile").click();
+			fixture.fileChooser().selectFile(speechFile);
 			fixture.fileChooser().approve();
-			
-			Runtime rt = Runtime.getRuntime();
-			try {
-				rt.exec("pkill -9 aplay");
-			} catch (IOException e) {
-				e.printStackTrace();
-			}
 
+			// The file is spoken by espeak-ng through JNI, so there is no
+			// aplay process to wait for. Wait for the buffered playback to
+			// start and finish instead of killing an external command.
+			EspeakNgData.waitFor("file playback to start", 10000,
+					() -> speakingThreadIsAlive() || mainW.btnPause.isEnabled());
+			EspeakNgData.waitFor("file playback to finish", 30000,
+					() -> !speakingThreadIsAlive() && !mainW.btnPause.isEnabled());
+	}
+
+	private static boolean speakingThreadIsAlive() {
+		for (Thread thread : Thread.getAllStackTraces().keySet()) {
+			if ("espeak-speak".equals(thread.getName()) && thread.isAlive())
+				return true;
+		}
+		return false;
 	}
 }

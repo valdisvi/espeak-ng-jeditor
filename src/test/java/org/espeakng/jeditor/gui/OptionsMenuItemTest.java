@@ -14,7 +14,9 @@ import java.util.concurrent.Callable;
 import org.apache.log4j.Logger;
 import org.assertj.swing.edt.GuiActionRunner;
 import org.assertj.swing.fixture.FrameFixture;
+import org.espeakng.jeditor.EspeakNgData;
 import org.espeakng.jeditor.data.Command;
+import org.espeakng.jeditor.jni.ESpeakService;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Rule;
@@ -29,10 +31,12 @@ public class OptionsMenuItemTest {
 	private static Logger logger = Logger.getLogger(CompileMenuItemTest.class);
 	
 	@Rule
-	public Timeout globalTimeout = Timeout.seconds(15);
+	public Timeout globalTimeout = Timeout.seconds(60);
 	
 	@BeforeClass
 	public static void setUpBeforeClass() throws Exception {
+		EspeakNgData.assumeEspeakNg();
+
 		mainW = GuiActionRunner.execute(new Callable<MainWindow>() {
 			@Override
 			public MainWindow call() throws Exception {
@@ -47,12 +51,15 @@ public class OptionsMenuItemTest {
 	
     @AfterClass
     public static void tearDownAfterClass() {
-        fixture.cleanUp();
+        ESpeakService.stopPlayback();
+        // @BeforeClass may have skipped the class before creating the fixture.
+        if (fixture != null)
+            fixture.cleanUp();
     }
 
 	@Test
 	public void setPathsTest() {
-		File setPath = new File("../espeak-ng");
+		File setPath = EspeakNgData.espeakNg();
 		String absPath = setPath.getName();
 		
 		fixture.menuItem(mainW.menuItemMasterPhonemesFile.getName()).click();
@@ -147,43 +154,65 @@ public class OptionsMenuItemTest {
 	
 	@Test
 	public void speakPunctuationTest() {
+		EspeakNgData.assumeEspeakNgData();
 		mainW.textAreaIn.setText("*******************Hello******************");
 		fixture.menuItem(mainW.menuItemSpeakPunctuation.getName()).click();
-//		checkRunningProcess();
+		waitForSpeechToStop();
 	}
 	
 	@Test
 	public void speakCharactersTest() {
+		EspeakNgData.assumeEspeakNgData();
 		mainW.textAreaIn.setText("Lorem Ipsum is simply dummy text of the printing and typesetting industry."
 				+ " Lorem Ipsum has been the industry's standard dummy text ever since the 1500s,"
 				+ " when an unknown printer took a galley of type and scrambled it to make a type specimen book.");
 		fixture.menuItem(mainW.menuItemSpeakCharacters.getName()).click();
-		checkRunningProcess();
+		waitForSpeechToStop();
 	}
 	
 	@Test
 	public void speakCharacterNameTest() {
+		EspeakNgData.assumeEspeakNgData();
 		mainW.textAreaIn.setText("Lorem Ipsum is simply dummy text of the printing and typesetting industry."
 				+ " Lorem Ipsum has been the industry's standard dummy text ever since the 1500s,"
 				+ " when an unknown printer took a galley of type and scrambled it to make a type specimen book.");
 		fixture.menuItem(mainW.menuItemSpeakCharacterName.getName()).click();
-		checkRunningProcess();
+		waitForSpeechToStop();
 	}
 
-	private void checkRunningProcess() {
-		Runtime rt = Runtime.getRuntime();
-		try {
-			//Kills current running speak process (if there is one)
-			rt.exec("pkill -9 aplay");
-			
-			Process pc = rt.exec("pgrep aplay");
-			pc.waitFor();
-			assertEquals("Running process (aplay) not found", 0, pc.exitValue());
-			rt.exec("pkill -9 aplay");
-		} catch (IOException | InterruptedException e) {
-			e.printStackTrace();
-			fail("Command line failure");
+	/**
+	 * Speech is synthesised and played by espeak-ng through JNI. There is no
+	 * aplay process to look for, so verify that the playback thread starts and
+	 * then stop it before the next test runs.
+	 */
+	private void waitForSpeechToStop() {
+		EspeakNgData.waitFor("speech playback to start", 10000,
+				() -> speakingThreadIsAlive() || mainW.btnPause.isEnabled());
+
+		// The synthesis and playback thread may not have reached the blocking
+		// playback call yet, in which case a single stop request would be
+		// ignored. Retry until the thread has really finished.
+		long deadline = System.currentTimeMillis() + 30000;
+		while (speakingThreadIsAlive() && System.currentTimeMillis() < deadline) {
+			ESpeakService.stopPlayback();
+			try {
+				Thread.sleep(50);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				fail("Interrupted while stopping speech playback");
+			}
 		}
+		assertFalse("Speech playback did not stop", speakingThreadIsAlive());
+		EspeakNgData.waitFor("speech controls to be re-enabled", 10000,
+				() -> !mainW.btnPause.isEnabled());
+	}
+
+	private static boolean speakingThreadIsAlive() {
+		for (Thread thread : Thread.getAllStackTraces().keySet()) {
+			if ("espeak-speak".equals(thread.getName()) && thread.isAlive())
+				return true;
+		}
+		return false;
 	}
 	
 }

@@ -110,6 +110,12 @@ public class VowelChart extends JPanel {
 		Graphics2D g2 = (Graphics2D) g;
 		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
+		if (vowelsList == null || vowelsList.isEmpty()) {
+			g2.setColor(Color.BLACK);
+			g2.drawString("No vowel data", padding, padding + 15);
+			return;
+		}
+
 		double xScale = ((double) getWidth() - (2 * padding) - labelPadding) / (getMaxValueX() - getMinValueX());
 		double yScale = ((double) getHeight() - 2 * padding - labelPadding) / (getMaxValueY() - getMinValueY());
 

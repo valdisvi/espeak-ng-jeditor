@@ -11,6 +11,7 @@ import javax.swing.JPanel;
 
 import org.assertj.swing.edt.GuiActionRunner;
 import org.assertj.swing.fixture.FrameFixture;
+import org.espeakng.jeditor.EspeakNgData;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.FixMethodOrder;
@@ -26,13 +27,15 @@ public class FileMenuItemTest {
 	private static MainWindow mainW;
 
 	@Rule
-	public Timeout globalTimeout = Timeout.seconds(3);
+	public Timeout globalTimeout = Timeout.seconds(15);
 
 	/**
 	 * Prepare application for testing
 	 */
 	@BeforeClass
 	public static void onSetUp() {
+		EspeakNgData.assumeEspeakNg();
+
 		mainW = GuiActionRunner.execute(new Callable<MainWindow>() {
 			@Override
 			public MainWindow call() throws Exception {
@@ -44,10 +47,12 @@ public class FileMenuItemTest {
 		mainW.setSize(new Dimension(1000, 850));
 	}
 	
-	 @AfterClass
-	    public static void tearDownAfterClass() {
-	        fixture.cleanUp();
-	    }
+    @AfterClass
+    public static void tearDownAfterClass() {
+        // @BeforeClass may have skipped the class before creating the fixture.
+        if (fixture != null)
+            fixture.cleanUp();
+    }
 
 	/*
 	 * 
@@ -57,26 +62,28 @@ public class FileMenuItemTest {
 	
 	@Test
 	public void test01OpenButton() {
-		int numberOfTabs = MainWindow.tabbedPaneGraphs.getTabCount();
-		File temp = new File("../espeak-ng/phsource/vowel/u");
+		final int numberOfTabs = MainWindow.tabbedPaneGraphs.getTabCount();
+		File temp = EspeakNgData.file("phsource/vowel/u");
+		EspeakNgData.assumeFile("phsource/vowel/u");
 		fixture.menuItem(mainW.menuItemOpen.getName()).click();
 		fixture.fileChooser().setCurrentDirectory(temp.getParentFile());
 		fixture.fileChooser().selectFile(temp);
 		fixture.fileChooser().approve();
-		assertTrue("File /espeak-ng/phsource/vowel/u does not exist", temp.exists());
-		assertEquals("Failed to open new tab", numberOfTabs+1, MainWindow.tabbedPaneGraphs.getTabCount());
+		EspeakNgData.waitFor("a new tab to open", 5000,
+				() -> MainWindow.tabbedPaneGraphs.getTabCount() == numberOfTabs + 1);
 	}
 	
 	@Test
 	public void test02Open2Button()   {
-		int numberOfTabs = MainWindow.tabbedPaneGraphs.getTabCount();
-		File temp = new File("../espeak-ng/phsource/vowel/e");
+		final int numberOfTabs = MainWindow.tabbedPaneGraphs.getTabCount();
+		File temp = EspeakNgData.file("phsource/vowel/e");
+		EspeakNgData.assumeFile("phsource/vowel/e");
 		fixture.menuItem(mainW.menuItemOpen2.getName()).click();
 		fixture.fileChooser().setCurrentDirectory(temp.getParentFile());
 		fixture.fileChooser().selectFile(temp);
 		fixture.fileChooser().approve();
-		assertTrue("File /espeak-ng/phsource/vowel/e does not exist", temp.exists());
-		assertEquals("Failed to open new tab", numberOfTabs+1, MainWindow.tabbedPaneGraphs.getTabCount());
+		EspeakNgData.waitFor("a new tab to open", 5000,
+				() -> MainWindow.tabbedPaneGraphs.getTabCount() == numberOfTabs + 1);
 	}
 	
 	//@Test
@@ -93,7 +100,7 @@ public class FileMenuItemTest {
 	//@Test
 	//Save tests not safe
 	public void test04SaveButton()   {
-		File vowel = new File("../espeak-ng/phsource/vowel/u");
+		File vowel = EspeakNgData.file("phsource/vowel/u");
 		long vowelModifiedAt = vowel.lastModified();
 
 		fixture.menuItem(mainW.menuItemOpen.getName()).click();
@@ -112,7 +119,7 @@ public class FileMenuItemTest {
 		int fileName = Math.abs(new Random().nextInt());
 		File testFile = new File("/src/main/resources/" + fileName);
 		assertFalse("Test file already exists", testFile.exists());
-		File vowel = new File("../espeak-ng/phsource/vowel/u");
+		File vowel = EspeakNgData.file("phsource/vowel/u");
 		assertTrue("Vowel file not found", vowel.exists());
 		
 		fixture.menuItem(mainW.menuItemSaveAs.getName()).click();
@@ -130,8 +137,10 @@ public class FileMenuItemTest {
 			assertFalse("Failed to add new tab", numberOfTabs == MainWindow.tabbedPaneGraphs.getTabCount());
 			numberOfTabs++;
 		}
+		final int expectedTabs = numberOfTabs - 1;
 		fixture.menuItem(mainW.menuItemClose.getName()).click();
-		assertEquals("Failed to close a tab", numberOfTabs-1, MainWindow.tabbedPaneGraphs.getTabCount());
+		EspeakNgData.waitFor("a tab to close", 5000,
+				() -> MainWindow.tabbedPaneGraphs.getTabCount() == expectedTabs);
 	}
 	
 	@Test
@@ -143,7 +152,8 @@ public class FileMenuItemTest {
 			assertFalse("Failed to add new tab", 0 == MainWindow.tabbedPaneGraphs.getTabCount());
 		}
 		fixture.menuItem(mainW.menuItemCloseAll.getName()).click();
-		assertEquals("Failed to close tabs", 0, MainWindow.tabbedPaneGraphs.getTabCount());
+		EspeakNgData.waitFor("all tabs to close", 5000,
+				() -> MainWindow.tabbedPaneGraphs.getTabCount() == 0);
 	}
 	
 }

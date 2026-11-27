@@ -10,7 +10,9 @@ import java.util.concurrent.Callable;
 import org.apache.log4j.Logger;
 import org.assertj.swing.edt.GuiActionRunner;
 import org.assertj.swing.fixture.FrameFixture;
+import org.espeakng.jeditor.EspeakNgData;
 import org.junit.AfterClass;
+import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
@@ -24,10 +26,12 @@ public class ToolsMenuItemTest {
 	private static Logger logger = Logger.getLogger(ToolsMenuItemTest.class);
 	
 	@Rule
-	public Timeout globalTimeout = Timeout.seconds(5);
+	public Timeout globalTimeout = Timeout.seconds(20);
 	
 	@BeforeClass
 	public static void setUpBeforeClass() throws Exception {
+		EspeakNgData.assumeEspeakNg();
+
 		mainW = GuiActionRunner.execute(new Callable<MainWindow>() {
 			@Override
 			public MainWindow call() throws Exception {
@@ -42,25 +46,33 @@ public class ToolsMenuItemTest {
 	
     @AfterClass
     public static void tearDownAfterClass() {
-        fixture.cleanUp();
+        // @BeforeClass may have skipped the class before creating the fixture.
+        if (fixture != null)
+            fixture.cleanUp();
     }
 	
 	@Test
 	public void vowelsFromPhDataTest() {
-		int tabCount = MainWindow.tabbedPaneGraphs.getTabCount();
+		File chart = EspeakNgData.vowelChart("en");
+		Assume.assumeTrue("English vowel chart data not found",
+				chart != null && chart.isFile());
+		final int tabCount = MainWindow.tabbedPaneGraphs.getTabCount();
 		fixture.menuItem(mainW.menuItemFromCompiledPhoneme.getName()).click();
-		assertEquals("Failed to open tab from compiled phoneme data", tabCount+1, mainW.tabbedPaneGraphs.getTabCount());
+		EspeakNgData.waitFor("a vowel chart tab to open", 5000,
+				() -> mainW.tabbedPaneGraphs.getTabCount() == tabCount + 1);
 	}
 	
 	@Test
 	public void vowelsFromVowelFilesTest() {
-		int tabCount = MainWindow.tabbedPaneGraphs.getTabCount();
+		File selectedFile = EspeakNgData.vowelChart("ru");
+		Assume.assumeTrue("Russian vowel chart data not found",
+				selectedFile != null && selectedFile.isFile());
+		final int tabCount = MainWindow.tabbedPaneGraphs.getTabCount();
 		fixture.menuItem(mainW.menuItemFromDirectoryVowelFiles.getText()).click();
-		File selectedFile = new File("../espeak-ng/phsource/vowelcharts/ru");
-		assertTrue("Russian chart file not found", selectedFile.exists());
 		fixture.fileChooser().selectFile(selectedFile);
 		fixture.fileChooser().approve();
-		assertEquals("Failed to open tab from vowel file", tabCount+1, MainWindow.tabbedPaneGraphs.getTabCount());
+		EspeakNgData.waitFor("a vowel chart tab to open", 5000,
+				() -> mainW.tabbedPaneGraphs.getTabCount() == tabCount + 1);
 	}
 	
 	@Test

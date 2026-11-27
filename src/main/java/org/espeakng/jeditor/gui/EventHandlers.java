@@ -693,43 +693,49 @@ public class EventHandlers {
 		}
 	};
 	
+	/**
+	 * Returns the vowel-chart data file for the given language. Generated
+	 * charts live in {@code phsource/vowelcharts}; when they have not been
+	 * generated yet, fall back to the charts shipped in the espeak-ng docs.
+	 */
+	private File findVowelChart(String language) {
+		for (String directory : new String[] { "phsource/vowelcharts",
+				"docs/phonemes/vowelcharts" }) {
+			File chart = new File(new File(dataPath, directory), language);
+			if (chart.isFile())
+				return chart;
+		}
+		return null;
+	}
+
+	private File findVowelChartDirectory() {
+		for (String directory : new String[] { "phsource/vowelcharts",
+				"docs/phonemes/vowelcharts" }) {
+			File charts = new File(dataPath, directory);
+			if (charts.isDirectory())
+				return charts;
+		}
+		return new File(dataPath, "phsource/vowelcharts");
+	}
+
 	ActionListener exportDirectoryVowelFiles = (ActionEvent e) -> {
-		fileChooser= new JFileChooser("../espeak-ng/phsource/vowelcharts/");
+		fileChooser = new JFileChooser(findVowelChartDirectory());
 		if (e.getSource() == mainW.menuItemFromDirectoryVowelFiles && fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-			ESpeakService.compileMbrolaVoice(fileChooser.getSelectedFile().getAbsolutePath(), dataPath);
 			VowelChart.createAndShowGui(fileChooser.getSelectedFile().getPath(), mainW);
 		}
 	};
 	
 	ActionListener switchLang = (ActionEvent e) -> {
 		String lang = espeakNg.getVoiceFromSelection();
-		String path = "";
+		if (lang == null || lang.isEmpty())
+			lang = "en";
 
-		switch (lang) {
-			case "ru":
-				path = "../espeak-ng/phsource/vowelcharts/ru";
-				break;
-			case "lv":
-				path = "../espeak-ng/phsource/vowelcharts/lv";
-				break;
-			case "pl":
-				path = "../espeak-ng/phsource/vowelcharts/pl";
-				break;
-			case "ko":
-				path = "../espeak-ng/phsource/vowelcharts/ko";
-				break;
-			case "ja":
-				path = "../espeak-ng/phsource/vowelcharts/ja";
-				break;
-			case "es":
-				path = "../espeak-ng/phsource/vowelcharts/es";
-				break;
-			default:
-				path = "../espeak-ng/phsource/vowelcharts/en";
-				break;
+		File chart = findVowelChart(lang);
+		if (chart == null) {
+			logger.warn("No vowel chart data found for language '" + lang + "'");
+			return;
 		}
-		
-		VowelChart.createAndShowGui(path, mainW);
+		VowelChart.createAndShowGui(chart.getPath(), mainW);
 	};
 
 	/**

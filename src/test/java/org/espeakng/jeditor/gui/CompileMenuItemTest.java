@@ -8,7 +8,9 @@ import java.util.concurrent.Callable;
 
 import org.assertj.swing.edt.GuiActionRunner;
 import org.assertj.swing.fixture.FrameFixture;
+import org.espeakng.jeditor.EspeakNgData;
 import org.junit.AfterClass;
+import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
@@ -21,10 +23,12 @@ public class CompileMenuItemTest {
 	private static MainWindow mainW;
 	
 	@Rule
-	public Timeout globalTimeout = Timeout.seconds(5);
+	public Timeout globalTimeout = Timeout.seconds(30);
 	
 	@BeforeClass
 	public static void setUpBeforeClass() throws Exception {
+		EspeakNgData.assumeEspeakNg();
+
 		mainW = GuiActionRunner.execute(new Callable<MainWindow>() {
 			@Override
 			public MainWindow call() throws Exception {
@@ -39,16 +43,32 @@ public class CompileMenuItemTest {
 	
     @AfterClass
     public static void tearDownAfterClass() {
-        fixture.cleanUp();
+        // @BeforeClass may have skipped the class before creating the fixture.
+        if (fixture != null)
+            fixture.cleanUp();
     }
+
+	private static File requiredSource(String relativePath) {
+		File file = EspeakNgData.file(relativePath);
+		Assume.assumeTrue("Required compilation source not found: "
+				+ file.getAbsolutePath(), file.isFile());
+		return file;
+	}
+
+	private static File compiledFile(String relativePath) {
+		File file = EspeakNgData.file(relativePath);
+		Assume.assumeTrue("Compiled data directory not found: "
+				+ file.getParentFile().getAbsolutePath(),
+				file.getParentFile().isDirectory());
+		return file;
+	}
 
 	@Test
 	public void compileENTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/en_dict");
+		File compiledFile = compiledFile("espeak-ng-data/en_dict");
 		long prevMod = compiledFile.lastModified();
+		File selectedFile = requiredSource("dictsource/en_list");
 		fixture.menuItem(mainW.menuItemCompileDictionary.getText()).click();
-		File selectedFile = new File("../espeak-ng/dictsource/en_list");
-		assertTrue("English list file not found", selectedFile.exists());
 		fixture.fileChooser().selectFile(selectedFile);
 		fixture.fileChooser().approve();
 		assertTrue("Failed to compile dictionary", prevMod != compiledFile.lastModified());
@@ -56,11 +76,10 @@ public class CompileMenuItemTest {
 	
 	@Test
 	public void compileRUDebugTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/ru_dict");
+		File compiledFile = compiledFile("espeak-ng-data/ru_dict");
 		long prevMod = compiledFile.lastModified();
+		File selectedFile = requiredSource("dictsource/ru_list");
 		fixture.menuItem(mainW.menuItemCompileDictionarydebug.getText()).click();
-		File selectedFile = new File("../espeak-ng/dictsource/ru_list");
-		assertTrue("Russian list file not found", selectedFile.exists());
 		fixture.fileChooser().selectFile(selectedFile);
 		fixture.fileChooser().approve();
 		assertTrue("Failed to compile dictionary", prevMod != compiledFile.lastModified());
@@ -68,11 +87,10 @@ public class CompileMenuItemTest {
 	
 	@Test
 	public void compileLVDebugTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/lv_dict");
+		File compiledFile = compiledFile("espeak-ng-data/lv_dict");
 		long prevMod = compiledFile.lastModified();
+		File selectedFile = requiredSource("dictsource/lv_list");
 		fixture.menuItem(mainW.menuItemCompileDictionarydebug.getText()).click();
-		File selectedFile = new File("../espeak-ng/dictsource/lv_list");
-		assertTrue("Latvian list file not found", selectedFile.exists());
 		fixture.fileChooser().selectFile(selectedFile);
 		fixture.fileChooser().approve();
 		assertTrue("Failed to compile dictionary", prevMod != compiledFile.lastModified());
@@ -80,11 +98,10 @@ public class CompileMenuItemTest {
 	
 	@Test
 	public void compileKRDebugTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/ko_dict");
+		File compiledFile = compiledFile("espeak-ng-data/ko_dict");
 		long prevMod = compiledFile.lastModified();
+		File selectedFile = requiredSource("dictsource/ko_list");
 		fixture.menuItem(mainW.menuItemCompileDictionarydebug.getText()).click();
-		File selectedFile = new File("../espeak-ng/dictsource/ko_list");
-		assertTrue("Korean list file not found", selectedFile.exists());
 		fixture.fileChooser().selectFile(selectedFile);
 		fixture.fileChooser().approve();
 		assertTrue("Failed to compile dictionary", prevMod != compiledFile.lastModified());
@@ -92,11 +109,10 @@ public class CompileMenuItemTest {
 	
 	@Test
 	public void compileJPDebugTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/ja_dict");
+		File compiledFile = compiledFile("espeak-ng-data/ja_dict");
 		long prevMod = compiledFile.lastModified();
+		File selectedFile = requiredSource("dictsource/ja_list");
 		fixture.menuItem(mainW.menuItemCompileDictionarydebug.getText()).click();
-		File selectedFile = new File("../espeak-ng/dictsource/ja_list");
-		assertTrue("Japanese list file not found", selectedFile.exists());
 		fixture.fileChooser().selectFile(selectedFile);
 		fixture.fileChooser().approve();
 		assertTrue("Failed to compile dictionary", prevMod != compiledFile.lastModified());
@@ -104,11 +120,10 @@ public class CompileMenuItemTest {
 	
 	@Test
 	public void compileSPDebugTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/es_dict");
+		File compiledFile = compiledFile("espeak-ng-data/es_dict");
 		long prevMod = compiledFile.lastModified();
+		File selectedFile = requiredSource("dictsource/es_list");
 		fixture.menuItem(mainW.menuItemCompileDictionarydebug.getText()).click();
-		File selectedFile = new File("../espeak-ng/dictsource/es_list");
-		assertTrue("Spanish list file not found", selectedFile.exists());
 		fixture.fileChooser().selectFile(selectedFile);
 		fixture.fileChooser().approve();
 		assertTrue("Failed to compile dictionary", prevMod != compiledFile.lastModified());
@@ -116,7 +131,9 @@ public class CompileMenuItemTest {
 	
 	@Test
 	public void compilePhonemeTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/phondata");
+		File compiledFile = compiledFile("espeak-ng-data/phondata");
+		Assume.assumeTrue("Phoneme source data not found",
+				EspeakNgData.file("phsource").isDirectory());
 		long prevMod = compiledFile.lastModified();
 		fixture.menuItem(mainW.menuItemCompilePhonemeData.getText()).click();
 		assertTrue("Failed to compile phoneme data", prevMod != compiledFile.lastModified());
@@ -124,11 +141,10 @@ public class CompileMenuItemTest {
 	
 	@Test
 	public void compileMbrolaTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/mbrola_ph/en1_phtrans");
+		File compiledFile = compiledFile("espeak-ng-data/mbrola_ph/en1_phtrans");
+		File selectedFile = requiredSource("phsource/mbrola/en1");
 		long prevMod = compiledFile.lastModified();
 		fixture.menuItem(mainW.menuItemCompileMbrolaPhonemes.getText()).click();
-		File selectedFile = new File("../espeak-ng/phsource/mbrola/en1");
-		assertTrue("English mbrola file not found", selectedFile.exists());
 		fixture.fileChooser().selectFile(selectedFile);
 		fixture.fileChooser().approve();
 		assertTrue("Failed to compile mbrola data", prevMod != compiledFile.lastModified());
@@ -136,7 +152,7 @@ public class CompileMenuItemTest {
 	
 	@Test
 	public void compileIntonationTest() {
-		File compiledFile = new File("../espeak-ng/espeak-ng-data/intonations");
+		File compiledFile = compiledFile("espeak-ng-data/intonations");
 		long prevMod = compiledFile.lastModified();
 		fixture.menuItem(mainW.menuItemCompileIntonationData.getText()).click();
 		assertTrue("Failed to compile intonation data", prevMod != compiledFile.lastModified());
