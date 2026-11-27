@@ -70,7 +70,7 @@ public class EventHandlers {
  
 	public EventHandlers(MainWindow mainW) {
 		this.mainW = mainW;
-		espeakNg = new EspeakNg(mainW);
+		espeakNg = new EspeakNg(mainW, dataPath);
 		
 		setFolders();
 		
@@ -479,7 +479,16 @@ public class EventHandlers {
 	};
 	
 	private void startSpeaking(String text, String voice, int speed) {
-		lastThread = new Thread(() -> ESpeakService.speakText(text, voice, speed, dataPath), "espeak-speak");
+		startSpeaking(text, voice, speed, null);
+	}
+
+	private void startSpeaking(String text, String voice, int speed, String punctuation) {
+		lastThread = new Thread(() -> {
+			if (punctuation == null)
+				ESpeakService.speakText(text, voice, speed, dataPath);
+			else
+				ESpeakService.speakText(text, voice, speed, punctuation, dataPath);
+		}, "espeak-speak");
 		lastThread.start();
 
 		Thread tMonitor = createMonitorThread();
@@ -601,7 +610,8 @@ public class EventHandlers {
 			String voice = espeakNg.getVoiceFromSelection();
 			int speedVoice = mainW.optionsSpeed.getSpinnerValue();
 
-			startSpeaking(espeakNg.getText(command), voice, speedVoice);
+			startSpeaking(espeakNg.getText(command), voice, speedVoice,
+					EspeakNg.getPunctuationList(command));
 		}
 	}
 

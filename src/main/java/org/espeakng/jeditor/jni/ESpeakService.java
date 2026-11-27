@@ -68,6 +68,51 @@ public class ESpeakService {
 	public static synchronized native byte[] nativeSynthesizeText(String text, String language, int speed, String dataPath);
 
 	/**
+	 * Synthesizes text through the espeak-ng API with an explicit punctuation
+	 * list, so that the listed punctuation characters are announced instead of
+	 * being treated as silence. This is the in-process equivalent of the
+	 * {@code espeak-ng --punct=...} command line option.
+	 *
+	 * @param text        text to speak
+	 * @param language    voice/language name, for example "en" or "ru"
+	 * @param speed       speaking rate in words per minute, or 0 for the default
+	 * @param punctuation punctuation characters which should be spoken, or null
+	 *                    to disable punctuation announcement
+	 * @param dataPath    directory which contains {@code espeak-ng-data}, or null
+	 *                    to use espeak-ng's default data location
+	 * @return WAV file bytes, or null if synthesis failed
+	 */
+	public static synchronized native byte[] nativeSynthesizeTextWithPunctuation(String text, String language,
+			int speed, String punctuation, String dataPath);
+
+	/** Output the translated phoneme symbols for the text. */
+	public static final int PHONEMES_SHOW = 0x01;
+	/** Output IPA phoneme names instead of eSpeak's ASCII names. */
+	public static final int PHONEMES_IPA = 0x02;
+	/** Output a trace showing the translation rules which were applied. */
+	public static final int PHONEMES_TRACE = 0x08;
+
+	/**
+	 * Translates the text through the espeak-ng API and returns the requested
+	 * phoneme representation. With {@link #PHONEMES_TRACE} the result also
+	 * contains the translation rule trace; with {@link #PHONEMES_IPA} the
+	 * phoneme names are returned in IPA.
+	 *
+	 * <p>This is the in-process equivalent of {@code espeak-ng -X} and
+	 * {@code espeak-ng --ipa}.</p>
+	 *
+	 * @param text        text to translate
+	 * @param language    voice/language name
+	 * @param phonemeMode combination of {@link #PHONEMES_SHOW},
+	 *                    {@link #PHONEMES_IPA} and {@link #PHONEMES_TRACE}
+	 * @param dataPath    directory which contains {@code espeak-ng-data}, or null
+	 *                    to use espeak-ng's default data location
+	 * @return phoneme text, never null
+	 */
+	public static synchronized native String nativeGetPhonemeString(String text, String language, int phonemeMode,
+			String dataPath);
+
+	/**
 	 * Synthesises the supplied spectral sequence directly from its frames and
 	 * peaks and returns the result as an in-memory WAV file.
 	 *
@@ -288,6 +333,18 @@ public class ESpeakService {
 	}
 
 	/**
+	 * Synthesizes and plays the given text with the supplied punctuation list.
+	 * Punctuation characters in the list are spoken by name, matching the
+	 * {@code espeak-ng --punct=...} behaviour. The call blocks until playback
+	 * has finished.
+	 */
+	public static void speakText(String text, String language, int speed, String punctuation,
+			String dataPath) {
+		playWavBlocking(nativeSynthesizeTextWithPunctuation(text, language, speed, punctuation,
+				dataPath));
+	}
+
+	/**
 	 * Returns the prosody data of the given text, or an empty string when no
 	 * data could be produced.
 	 */
@@ -309,6 +366,32 @@ public class ESpeakService {
 			logger.warn("Prosody trace is not available in this espeak-ng library", e);
 			return "";
 		}
+	}
+
+	/**
+	 * Returns the translated phoneme text together with the rule trace, as
+	 * produced by {@code espeak-ng -X}.
+	 */
+	public static String getShowRules(String text, String language, String dataPath) {
+		return getPhonemeString(text, language, PHONEMES_TRACE, dataPath);
+	}
+
+	/**
+	 * Returns the translated phoneme text in IPA, as produced by
+	 * {@code espeak-ng --ipa}.
+	 */
+	public static String getShowIpa(String text, String language, String dataPath) {
+		return getPhonemeString(text, language, PHONEMES_IPA, dataPath);
+	}
+
+	/**
+	 * Returns the requested phoneme representation of the given text, or an
+	 * empty string when no data could be produced.
+	 */
+	public static String getPhonemeString(String text, String language, int phonemeMode,
+			String dataPath) {
+		String data = nativeGetPhonemeString(text, language, phonemeMode, dataPath);
+		return data == null ? "" : data;
 	}
 
 	public static boolean compileDictionary(String sourceDir, String dictionaryName, int flags,

@@ -1483,16 +1483,63 @@ done:
 }
 
 /*
- * Class:     org_espeakng_jeditor_jni_ESpeakService
- * Method:    nativeSynthesizeText
- * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)[B
- *
- * Synthesizes ordinary text through the public espeak-ng API and returns a
- * complete in-memory WAV file. No external process is started.
+ * Applies the punctuation list supplied by Java. The engine keeps its
+ * parameters between calls, so a missing list explicitly resets the
+ * punctuation mode to "none".
  */
-JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeText(
-		JNIEnv *env, jclass clazz, jstring jText, jstring jLanguage,
-		jint jSpeed, jstring jDataPath)
+static void set_punctuation_list(JNIEnv *env, jstring jPunctuation)
+{
+	const char *punctuation;
+	wchar_t *wide;
+	size_t length;
+	size_t i;
+
+	if (jPunctuation == NULL) {
+		espeak_SetParameter(espeakPUNCTUATION, espeakPUNCT_NONE, 0);
+		return;
+	}
+
+	punctuation = (*env)->GetStringUTFChars(env, jPunctuation, NULL);
+	if (punctuation == NULL) {
+		espeak_SetParameter(espeakPUNCTUATION, espeakPUNCT_NONE, 0);
+		return;
+	}
+
+	length = strlen(punctuation);
+	if (length == 0) {
+		(*env)->ReleaseStringUTFChars(env, jPunctuation, punctuation);
+		espeak_SetParameter(espeakPUNCTUATION, espeakPUNCT_NONE, 0);
+		return;
+	}
+
+	wide = malloc((length + 1) * sizeof(*wide));
+	if (wide == NULL) {
+		(*env)->ReleaseStringUTFChars(env, jPunctuation, punctuation);
+		espeak_SetParameter(espeakPUNCTUATION, espeakPUNCT_NONE, 0);
+		return;
+	}
+
+	/* The punctuation lists consist of ASCII characters, which map directly
+	 * to wchar_t. This matches how espeak-ng's command line copies --punct. */
+	for (i = 0; i < length; i++)
+		wide[i] = (wchar_t) (unsigned char) punctuation[i];
+	wide[length] = L'\0';
+
+	(*env)->ReleaseStringUTFChars(env, jPunctuation, punctuation);
+
+	espeak_SetParameter(espeakPUNCTUATION, espeakPUNCT_SOME, 0);
+	espeak_SetPunctuationList(wide);
+	free(wide);
+}
+
+/*
+ * Shared implementation of nativeSynthesizeText() and
+ * nativeSynthesizeTextWithPunctuation(). Synthesizes ordinary text through
+ * the public espeak-ng API and returns a complete in-memory WAV file. No
+ * external process is started.
+ */
+static jbyteArray synthesize_text(JNIEnv *env, jstring jText, jstring jLanguage,
+		jint jSpeed, jstring jPunctuation, jstring jDataPath)
 {
 	const char *text = NULL;
 	const char *language = NULL;
@@ -1502,8 +1549,6 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 	size_t wav_length = 0;
 	int sample_rate;
 	jbyteArray result = NULL;
-
-	(void) clazz;
 
 	if (jText == NULL)
 		return NULL;
@@ -1528,6 +1573,7 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 		espeak_SetVoiceByName(language);
 	if (jSpeed > 0)
 		espeak_SetParameter(espeakRATE, (int) jSpeed, 0);
+	set_punctuation_list(env, jPunctuation);
 
 	active_wav_buffer = &samples;
 	if (espeak_Synth(text, strlen(text) + 1, 0, POS_CHARACTER, 0,
@@ -1549,6 +1595,106 @@ cleanup:
 	active_wav_buffer = NULL;
 	free(wav);
 	free(samples.data);
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	if (language != NULL)
+		(*env)->ReleaseStringUTFChars(env, jLanguage, language);
+	(*env)->ReleaseStringUTFChars(env, jText, text);
+	return result;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizeText
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeText(
+		JNIEnv *env, jclass clazz, jstring jText, jstring jLanguage,
+		jint jSpeed, jstring jDataPath)
+{
+	(void) clazz;
+	return synthesize_text(env, jText, jLanguage, jSpeed, NULL, jDataPath);
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizeTextWithPunctuation
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeTextWithPunctuation(
+		JNIEnv *env, jclass clazz, jstring jText, jstring jLanguage,
+		jint jSpeed, jstring jPunctuation, jstring jDataPath)
+{
+	(void) clazz;
+	return synthesize_text(env, jText, jLanguage, jSpeed, jPunctuation, jDataPath);
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeGetPhonemeString
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)Ljava/lang/String;
+ *
+ * Runs espeak-ng with the requested phoneme trace mode and returns the result
+ * as a string. This is the in-process equivalent of "espeak-ng -X" (rules
+ * trace) and "espeak-ng --ipa" (IPA output).
+ */
+JNIEXPORT jstring JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetPhonemeString(
+		JNIEnv *env, jclass clazz, jstring jText, jstring jLanguage,
+		jint jPhonemeMode, jstring jDataPath)
+{
+	const char *text = NULL;
+	const char *language = NULL;
+	const char *data_path = NULL;
+	char *buffer = NULL;
+	size_t buffer_length = 0;
+	FILE *stream = NULL;
+	jstring result = NULL;
+
+	(void) clazz;
+
+	if (jText == NULL)
+		return NULL;
+
+	text = (*env)->GetStringUTFChars(env, jText, NULL);
+	if (text == NULL)
+		return NULL;
+
+	if (jLanguage != NULL)
+		language = (*env)->GetStringUTFChars(env, jLanguage, NULL);
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	if (ensure_engine(data_path) <= 0)
+		goto cleanup;
+
+	if ((language != NULL) && (language[0] != '\0'))
+		espeak_SetVoiceByName(language);
+
+	/* The engine keeps parameters between calls; punctuation announcement
+	 * must not leak into the phoneme trace. */
+	espeak_SetParameter(espeakPUNCTUATION, espeakPUNCT_NONE, 0);
+
+	stream = open_memstream(&buffer, &buffer_length);
+	if (stream == NULL)
+		goto cleanup;
+
+	espeak_SetPhonemeTrace((int) jPhonemeMode, stream);
+	if (espeak_Synth(text, strlen(text) + 1, 0, POS_CHARACTER, 0,
+			espeakCHARS_UTF8, NULL, NULL) == EE_OK)
+		espeak_Synchronize();
+	espeak_SetPhonemeTrace(0, stdout);
+
+	fclose(stream);
+	stream = NULL;
+
+	result = (*env)->NewStringUTF(env, (buffer != NULL) ? buffer : "");
+
+cleanup:
+	if (stream != NULL) {
+		espeak_SetPhonemeTrace(0, stdout);
+		fclose(stream);
+	}
+	free(buffer);
 	if (data_path != NULL)
 		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
 	if (language != NULL)

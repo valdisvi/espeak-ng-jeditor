@@ -83,6 +83,57 @@ public class ESpeakServiceTest {
 				!java.util.Arrays.equals(original, edited));
 	}
 
+	@Test
+	public void testGetShowRules() {
+		String dataPath = new java.io.File("../espeak-ng").getAbsolutePath();
+		String rules = ESpeakService.getShowRules("Hello world", "en", dataPath);
+		if (rules.isEmpty()) {
+			log.warn("No espeak-ng data available, skipping Show Rules test");
+			return;
+		}
+		assertTrue("Expected a translation rule trace", rules.contains("Found:"));
+		assertTrue("Expected the translated phonemes", rules.contains("h@l"));
+	}
+
+	@Test
+	public void testGetShowIpa() {
+		String dataPath = new java.io.File("../espeak-ng").getAbsolutePath();
+		String ipa = ESpeakService.getShowIpa("Hello world", "en", dataPath);
+		if (ipa.isEmpty()) {
+			log.warn("No espeak-ng data available, skipping Show IPA test");
+			return;
+		}
+		boolean hasNonAscii = false;
+		for (char c : ipa.toCharArray()) {
+			if (c > 127) {
+				hasNonAscii = true;
+				break;
+			}
+		}
+		assertTrue("Expected IPA phoneme characters", hasNonAscii);
+		assertTrue("IPA output must not contain ASCII phoneme names", !ipa.contains("h@l"));
+	}
+
+	@Test
+	public void testNativeSynthesizeTextWithPunctuation() {
+		String dataPath = new java.io.File("../espeak-ng").getAbsolutePath();
+		byte[] plain = ESpeakService.nativeSynthesizeText("Hello, world!", "en", 175, dataPath);
+		if (plain == null) {
+			log.warn("No espeak-ng data available, skipping punctuation synthesis test");
+			return;
+		}
+		byte[] punct = ESpeakService.nativeSynthesizeTextWithPunctuation("Hello, world!", "en", 175,
+				",.;?<>@#$%^&*()", dataPath);
+		assertNotNull("Expected a synthesized waveform", punct);
+		assertTrue("Expected a complete WAV file", punct.length > 44);
+		assertTrue("Spoken punctuation should add audio", punct.length > plain.length);
+
+		// Normal synthesis must reset the punctuation mode.
+		byte[] reset = ESpeakService.nativeSynthesizeText("Hello, world!", "en", 175, dataPath);
+		assertNotNull(reset);
+		assertTrue("Punctuation must not leak into normal synthesis", reset.length < punct.length);
+	}
+
 	private static boolean hasAudibleSample(byte[] wav) {
 		for (int i = 44; i + 1 < wav.length; i += 2) {
 			short sample = (short) ((wav[i] & 0xff) | (wav[i + 1] << 8));

@@ -7,6 +7,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef org_espeakng_jeditor_jni_ESpeakService_PHONEMES_SHOW
+#define org_espeakng_jeditor_jni_ESpeakService_PHONEMES_SHOW 1L
+#undef org_espeakng_jeditor_jni_ESpeakService_PHONEMES_IPA
+#define org_espeakng_jeditor_jni_ESpeakService_PHONEMES_IPA 2L
+#undef org_espeakng_jeditor_jni_ESpeakService_PHONEMES_TRACE
+#define org_espeakng_jeditor_jni_ESpeakService_PHONEMES_TRACE 8L
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeSpeak
@@ -29,6 +35,22 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
  * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)[B
  */
 JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeText
+  (JNIEnv *, jclass, jstring, jstring, jint, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizeTextWithPunctuation
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeTextWithPunctuation
+  (JNIEnv *, jclass, jstring, jstring, jint, jstring, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeGetPhonemeString
+ * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetPhonemeString
   (JNIEnv *, jclass, jstring, jstring, jint, jstring);
 
 /*
