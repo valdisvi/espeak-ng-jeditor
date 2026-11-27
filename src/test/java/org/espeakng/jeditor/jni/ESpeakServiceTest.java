@@ -3,6 +3,7 @@
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import org.apache.log4j.Logger;
 import org.junit.Test;
@@ -161,8 +162,11 @@ public class ESpeakServiceTest {
 	@Test
 	public void testNativeGetProsodyTrace() {
 		String text = "Hello world";
-		String trace = ESpeakService.getProsodyTrace(text, "en", new java.io.File("../espeak-ng").getAbsolutePath());
+		java.io.File dataPath = new java.io.File("../espeak-ng");
+		String trace = ESpeakService.getProsodyTrace(text, "en", dataPath.getAbsolutePath());
 		if (trace.isEmpty()) {
+			if (new java.io.File(dataPath, "espeak-ng-data").isDirectory())
+				fail("espeak-ng data is available but the prosody trace is empty");
 			log.warn("No espeak-ng data available, skipping prosody trace test");
 			return;
 		}

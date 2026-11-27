@@ -39,11 +39,18 @@ gcc -Wall -fPIC -O -std=c99 -g \
 	${jniDir}/eSpeakService.c \
 	-c -o ${cdir}/lib/eSpeakService.o || exit 1
 
-# espeak-ng does not export its wave generator.  Compile an unmodified copy of
-# wavegen.c with hidden visibility and drive it from spectseq_synth.c.  Hidden
-# symbols cannot interpose on the libespeak-ng loaded at run time.
+# espeak-ng does not export its wave generator.  Compile a copy of wavegen.c
+# with hidden visibility and drive it from spectseq_synth.c.  The copy must not
+# provide definitions of public espeak-ng API functions, otherwise the linker
+# would bind calls from eSpeakService.c to the private copy.
 echo "Compiling wavegen.c (hidden visibility)..."
+# Rename the two public API entry points defined by wavegen.c.  Without this the
+# linker would bind eSpeakService.c's espeak_ng_SetOutputHooks() call to this
+# private copy instead of libespeak-ng, so the prosody trace would never see
+# any samples.
 gcc -Wall -fPIC -O -std=c99 -g -fvisibility=hidden -D_GNU_SOURCE \
+	-Despeak_ng_SetOutputHooks=jeditor_wavegen_SetOutputHooks \
+	-Despeak_ng_SetConstF0=jeditor_wavegen_SetConstF0 \
 	-I${espeakDir} -I${espeakDir}/src/include -I${espeakDir}/src/libespeak-ng \
 	${espeakDir}/src/libespeak-ng/wavegen.c \
 	-c -o ${cdir}/lib/wavegen.o || exit 1
