@@ -509,6 +509,13 @@ public class Graph {
 
 		MainWindow.tfmS.setText(String.valueOf((int)(frameToLoad.time*1000)));
 		MainWindow.spampF.setValue(frameToLoad.amp_adjust);
+
+		// Sequence-wide values are the same for every frame; refresh the
+		// spinners so they always describe the graph which is in focus.
+		if (phoneme != null) {
+			MainWindow.spampS.setValue((int) phoneme.spect.amplitude);
+			MainWindow.spms.setValue(phoneme.spect.duration);
+		}
 	
 
 	}

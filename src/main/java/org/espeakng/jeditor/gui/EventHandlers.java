@@ -938,6 +938,33 @@ public class EventHandlers {
 				}
 			});
 		}
+
+		// Frame amplitude (% amp - Frame)
+		MainWindow.spampF.addChangeListener((ChangeEvent ce) -> {
+			if (mainW.focusedFrame == null)
+				return;
+			mainW.focusedFrame.amp_adjust = ((Number) MainWindow.spampF.getValue()).intValue();
+			if (mainW.focusedPanel != null)
+				mainW.focusedPanel.repaint();
+		});
+
+		// Sequence amplitude (% amp - Sequence)
+		MainWindow.spampS.addChangeListener((ChangeEvent ce) -> {
+			Phoneme phoneme = getSelectedPhoneme();
+			if (phoneme == null)
+				return;
+			phoneme.setSequenceAmplitude(((Number) MainWindow.spampS.getValue()).intValue());
+			if (mainW.focusedPanel != null)
+				mainW.focusedPanel.repaint();
+		});
+
+		// Sequence length (% mS - Sequence)
+		MainWindow.spms.addChangeListener((ChangeEvent ce) -> {
+			Phoneme phoneme = getSelectedPhoneme();
+			if (phoneme == null)
+				return;
+			phoneme.setSequenceDuration(((Number) MainWindow.spms.getValue()).intValue());
+		});
 	}
 	
 	/**

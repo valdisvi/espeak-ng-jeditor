@@ -157,6 +157,8 @@ public class MainWindow extends JFrame {
 	public static final List<JTextField> tfBp = new ArrayList<>();
 	public static final JTextField tfmS = new JTextField();
 	public static final JSpinner spampF = new JSpinner();
+	public static final JSpinner spampS = new JSpinner();
+	public static final JSpinner spms = new JSpinner();
 	public JButton btnZoom;
 	public JButton btnZoom_1;
 	public JTextArea textAreaIn;
@@ -1076,15 +1078,14 @@ getContentPane().setLayout(groupLayout);
 
 		// % amp - Sequence parameter at the bottom //
 
-		JSpinner spampS = new JSpinner();
 		spampS.setModel(new SpinnerNumberModel(0, 0, 596, 1));
 		spampS.setBounds(20, 446, compWidth, compHeight);
 		panel_Spect.add(spampS);
 
 		// % mS - Sequence parameter at the bottom //
 
-		JSpinner spms = new JSpinner();
-		spms.setModel(new SpinnerNumberModel(0, 0, 596, 1));
+		// The synthesiser only honours durations below 40000 mS.
+		spms.setModel(new SpinnerNumberModel(0, 0, 40000, 1));
 		spms.setBounds(20, 481, compWidth, compHeight);
 		panel_Spect.add(spms);
 		

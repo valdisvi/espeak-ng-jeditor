@@ -144,6 +144,27 @@ public class Phoneme{
 	}
 
 	/**
+	 * Sets the amplitude adjustment for the whole sequence. Like the
+	 * sequence-level "% amp" field in espeakedit, this scales every frame.
+	 *
+	 * @param amplitude sequence amplitude in percent
+	 */
+	public void setSequenceAmplitude(int amplitude) {
+		this.amplitude = amplitude;
+		spect.amplitude = (short) amplitude;
+	}
+
+	/**
+	 * Sets the duration override for the whole sequence. A value of zero lets
+	 * the synthesiser derive the length from the keyframe times.
+	 *
+	 * @param duration sequence duration in milliseconds
+	 */
+	public void setSequenceDuration(int duration) {
+		spect.duration = duration;
+	}
+
+	/**
 	 * Copies GUI frame edits into the native mirror and recomputes the frame
 	 * lengths needed by the synthesizer.
 	 */
