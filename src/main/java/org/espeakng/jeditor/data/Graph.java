@@ -32,6 +32,7 @@ import org.espeakng.jeditor.gui.SpectrumGraph;
 import org.espeakng.jeditor.jni.ESpeakService;
 import org.espeakng.jeditor.jni.Formant_t;
 import org.espeakng.jeditor.jni.Peak_t;
+import org.espeakng.jeditor.jni.SpectSeq;
 
 /*
 This is the class which responds for graphical displaying of opened phoneme.
@@ -77,6 +78,7 @@ public class Graph {
 	private JTabbedPane tabbedPaneGraphs;
 	private SpectrumGraph panelSpectrumGraph;
 	private String fileName;
+	private Phoneme phoneme;
 	private JPanel filePanel;
 	private JScrollPane scrollPane;
 	private double zoomAdjust = 1.1;
@@ -121,7 +123,16 @@ public class Graph {
 	 */
 
 	public Graph(String fileName, ArrayList<Frame> frameList) {
+		this(fileName, frameList, null);
+	}
 
+	/**
+	 * @param phoneme the phoneme which owns this graph; used to play the
+	 *                edited spectral sequence instead of the compiled one
+	 */
+	public Graph(String fileName, ArrayList<Frame> frameList, Phoneme phoneme) {
+
+		this.phoneme = phoneme;
 		this.fileName = fileName;
 		repaintActive();
 		tabbedPaneGraphs = MainWindow.tabbedPaneGraphs;
@@ -504,8 +515,9 @@ public class Graph {
 	
 	/**
 	 * Replays the phoneme which this keyframe sequence belongs to.  The
-	 * synthesis itself is done by espeak-ng through JNI; no external
-	 * espeak-ng/aplay process is started.
+	 * current in-memory peaks are synthesised directly by espeak-ng's wave
+	 * generator through JNI, so edits made in the graph are audible.  No
+	 * external espeak-ng/aplay process is started.
 	 */
 	private void playCurrentPhoneme() {
 		if ((fileName == null) || fileName.isEmpty())
@@ -516,11 +528,25 @@ public class Graph {
 		if (window != null)
 			language = new EspeakNg(window).getVoiceFromSelection();
 
-		final String phoneme = fileName;
 		final String voice = language;
 		final String dataPath = new File("../espeak-ng").getAbsolutePath();
-		Thread playback = new Thread(() -> ESpeakService.playPhoneme(phoneme, voice, dataPath),
-				"phoneme-playback");
+		final Phoneme source = phoneme;
+
+		Thread playback;
+		if (source != null) {
+			// Copy the current GUI edits into the native sequence before the
+			// playback thread reads it.
+			source.prepareForPlayback();
+			final SpectSeq spect = source.spect;
+			playback = new Thread(
+					() -> ESpeakService.playSpectSeq(spect, voice, dataPath),
+					"phoneme-playback");
+		} else {
+			final String phonemeName = fileName;
+			playback = new Thread(
+					() -> ESpeakService.playPhoneme(phonemeName, voice, dataPath),
+					"phoneme-playback");
+		}
 		playback.setDaemon(true);
 		playback.start();
 	}

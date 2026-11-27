@@ -33,6 +33,14 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizeSpectSeq
+ * Signature: (Lorg/espeakng/jeditor/jni/SpectSeq;Ljava/lang/String;Ljava/lang/String;)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeSpectSeq
+  (JNIEnv *, jclass, jobject, jstring, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeGetProsodyData
  * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
  */

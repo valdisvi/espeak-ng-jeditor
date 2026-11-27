@@ -38,6 +38,7 @@
 #include <src/libespeak-ng/spect.h>
 
 #include "org_espeakng_jeditor_jni_ESpeakService.h"
+#include "spectseq_synth.h"
 
 /* Provided by espeak-ng only after the visibility patch described above. */
 extern PHONEME_LIST *getPhonemeList(void);
@@ -687,6 +688,45 @@ static unsigned char *make_wav_file(const wav_buffer *samples, int sample_rate,
 }
 
 /*
+ * Wraps raw 16-bit mono PCM samples (native short values) into a standard
+ * 44-byte RIFF/WAVE header.
+ */
+static unsigned char *make_wav_file_pcm(const short *samples, size_t count,
+		int sample_rate, size_t *wav_length)
+{
+	size_t data_length = count * 2;
+	size_t total = 44 + data_length;
+	size_t i;
+	unsigned char *wav = malloc(total);
+
+	if (wav == NULL)
+		return NULL;
+
+	memcpy(wav, "RIFF", 4);
+	put_u32le(wav + 4, (uint32_t) (36 + data_length));
+	memcpy(wav + 8, "WAVE", 4);
+	memcpy(wav + 12, "fmt ", 4);
+	put_u32le(wav + 16, 16);
+	put_u16le(wav + 20, 1);
+	put_u16le(wav + 22, 1);
+	put_u32le(wav + 24, (uint32_t) sample_rate);
+	put_u32le(wav + 28, (uint32_t) (sample_rate * 2));
+	put_u16le(wav + 32, 2);
+	put_u16le(wav + 34, 16);
+	memcpy(wav + 36, "data", 4);
+	put_u32le(wav + 40, (uint32_t) data_length);
+
+	for (i = 0; i < count; i++) {
+		unsigned short sample = (unsigned short) samples[i];
+		wav[44 + 2 * i] = (unsigned char) (sample & 0xff);
+		wav[45 + 2 * i] = (unsigned char) (sample >> 8);
+	}
+
+	*wav_length = total;
+	return wav;
+}
+
+/*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeSynthesizePhonemes
  * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[B
@@ -792,11 +832,14 @@ typedef struct {
 	jfieldID amplitude;
 	jfieldID name;
 	jfieldID frames;
+	jfieldID duration;
+	jfieldID pitchenv;
 } spect_fields_t;
 
 typedef struct {
 	jfieldID keyframe;
 	jfieldID amp_adjust;
+	jfieldID length_adjust;
 	jfieldID time;
 	jfieldID pitch;
 	jfieldID length;
@@ -902,6 +945,9 @@ static int load_spect_fields(JNIEnv *env, jclass clazz, spect_fields_t *fields)
 	fields->name = (*env)->GetFieldID(env, clazz, "name", "Ljava/lang/String;");
 	fields->frames = (*env)->GetFieldID(env, clazz, "frames",
 			"[Lorg/espeakng/jeditor/jni/SpectFrame;");
+	fields->duration = (*env)->GetFieldID(env, clazz, "duration", "I");
+	fields->pitchenv = (*env)->GetFieldID(env, clazz, "pitchenv",
+			"Lorg/espeakng/jeditor/jni/PitchEnvelope;");
 	return (fields->numframes && fields->amplitude && fields->name
 			&& fields->frames) ? 0 : -1;
 }
@@ -910,6 +956,8 @@ static int load_frame_fields(JNIEnv *env, jclass clazz, frame_fields_t *fields)
 {
 	fields->keyframe = (*env)->GetFieldID(env, clazz, "keyframe", "I");
 	fields->amp_adjust = (*env)->GetFieldID(env, clazz, "amp_adjust", "S");
+	fields->length_adjust = (*env)->GetFieldID(env, clazz, "length_adjust",
+			"F");
 	fields->time = (*env)->GetFieldID(env, clazz, "time", "F");
 	fields->pitch = (*env)->GetFieldID(env, clazz, "pitch", "F");
 	fields->length = (*env)->GetFieldID(env, clazz, "length", "F");
@@ -922,8 +970,9 @@ static int load_frame_fields(JNIEnv *env, jclass clazz, frame_fields_t *fields)
 			"[Lorg/espeakng/jeditor/jni/Formant_t;");
 	fields->peaks = (*env)->GetFieldID(env, clazz, "peaks",
 			"[Lorg/espeakng/jeditor/jni/Peak_t;");
-	return (fields->keyframe && fields->amp_adjust && fields->time
-			&& fields->pitch && fields->length && fields->dx && fields->nx
+	return (fields->keyframe && fields->amp_adjust && fields->length_adjust
+			&& fields->time && fields->pitch && fields->length && fields->dx
+			&& fields->nx
 			&& fields->markers && fields->spect && fields->klaat_param
 			&& fields->formants && fields->peaks) ? 0 : -1;
 }
@@ -1243,6 +1292,194 @@ done:
 	if (path != NULL)
 		(*env)->ReleaseStringUTFChars(env, jFileName, path);
 	return status;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizeSpectSeq
+ * Signature: (Lorg/espeakng/jeditor/jni/SpectSeq;Ljava/lang/String;Ljava/lang/String;)[B
+ *
+ * Synthesises the edited spectral sequence directly from its frames and peaks,
+ * matching espeakedit's SpectSeq::MakeWave()/SpectFrame::MakeWaveF().
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizeSpectSeq(
+		JNIEnv *env, jclass clazz, jobject jSpect, jstring jLanguage,
+		jstring jDataPath)
+{
+	jobjectArray jFrames = NULL;
+	jclass spectClass = NULL;
+	jclass frameClass = NULL;
+	jclass peakClass = NULL;
+	jclass pitchClass = NULL;
+	spect_fields_t spectFields;
+	frame_fields_t frameFields;
+	peak_fields_t peakFields;
+	jeditor_synth_frame *frames = NULL;
+	jeditor_pcm pcm;
+	unsigned char pitch_env[128];
+	int have_pitch_env = 0;
+	int frameCount = 0;
+	int amplitude = 0;
+	int duration = 0;
+	int sample_rate = 22050;
+	unsigned char *wav = NULL;
+	size_t wav_length = 0;
+	jbyteArray result = NULL;
+	int i;
+	int p;
+
+	(void) clazz;
+	(void) jLanguage;
+	(void) jDataPath;
+
+	if (jSpect == NULL)
+		return NULL;
+
+	memset(&pcm, 0, sizeof(pcm));
+	memset(pitch_env, 0, sizeof(pitch_env));
+
+	spectClass = (*env)->GetObjectClass(env, jSpect);
+	frameClass = (*env)->FindClass(env,
+			"org/espeakng/jeditor/jni/SpectFrame");
+	peakClass = (*env)->FindClass(env, "org/espeakng/jeditor/jni/Peak_t");
+	pitchClass = (*env)->FindClass(env,
+			"org/espeakng/jeditor/jni/PitchEnvelope");
+	if ((spectClass == NULL) || (frameClass == NULL) || (peakClass == NULL)
+			|| (pitchClass == NULL))
+		goto done;
+
+	if ((load_spect_fields(env, spectClass, &spectFields) != 0)
+			|| (load_frame_fields(env, frameClass, &frameFields) != 0)
+			|| (load_peak_fields(env, peakClass, &peakFields) != 0))
+		goto done;
+
+	jFrames = (jobjectArray) (*env)->GetObjectField(env, jSpect,
+			spectFields.frames);
+	frameCount = (*env)->GetIntField(env, jSpect, spectFields.numframes);
+	if (jFrames != NULL) {
+		jsize arrayLength = (*env)->GetArrayLength(env, jFrames);
+		if (frameCount > arrayLength)
+			frameCount = arrayLength;
+	} else {
+		frameCount = 0;
+	}
+	if (frameCount <= 0)
+		goto done;
+
+	frames = calloc((size_t) frameCount, sizeof(*frames));
+	if (frames == NULL)
+		goto done;
+
+	for (i = 0; i < frameCount; i++) {
+		jobject jFrame = (*env)->GetObjectArrayElement(env, jFrames, i);
+		jobjectArray jPeaks;
+		jshortArray jKlatt;
+
+		if (jFrame == NULL)
+			continue;
+
+		frames[i].keyframe = (*env)->GetIntField(env, jFrame,
+				frameFields.keyframe);
+		frames[i].amp_adjust = (*env)->GetShortField(env, jFrame,
+				frameFields.amp_adjust);
+		frames[i].length_adjust = (*env)->GetFloatField(env, jFrame,
+				frameFields.length_adjust);
+		frames[i].time = (*env)->GetFloatField(env, jFrame,
+				frameFields.time);
+
+		jPeaks = (jobjectArray) (*env)->GetObjectField(env, jFrame,
+				frameFields.peaks);
+		if (jPeaks != NULL) {
+			jsize peakCount = (*env)->GetArrayLength(env, jPeaks);
+			for (p = 0; (p < N_PEAKS) && (p < peakCount); p++) {
+				jobject jPeak = (*env)->GetObjectArrayElement(env, jPeaks, p);
+				if (jPeak == NULL)
+					continue;
+				frames[i].peaks[p][0] = (*env)->GetShortField(env, jPeak,
+						peakFields.pkfreq);
+				frames[i].peaks[p][1] = (*env)->GetShortField(env, jPeak,
+						peakFields.pkheight);
+				frames[i].peaks[p][2] = (*env)->GetShortField(env, jPeak,
+						peakFields.pkwidth);
+				frames[i].peaks[p][3] = (*env)->GetShortField(env, jPeak,
+						peakFields.pkright);
+				frames[i].peaks[p][4] = (*env)->GetShortField(env, jPeak,
+						peakFields.klt_bw);
+				frames[i].peaks[p][5] = (*env)->GetShortField(env, jPeak,
+						peakFields.klt_ap);
+				frames[i].peaks[p][6] = (*env)->GetShortField(env, jPeak,
+						peakFields.klt_bp);
+				(*env)->DeleteLocalRef(env, jPeak);
+			}
+			(*env)->DeleteLocalRef(env, jPeaks);
+		}
+
+		jKlatt = (jshortArray) (*env)->GetObjectField(env, jFrame,
+				frameFields.klaat_param);
+		if (jKlatt != NULL) {
+			jsize klattCount = (*env)->GetArrayLength(env, jKlatt);
+			jshort *klattValues = (*env)->GetShortArrayElements(env, jKlatt,
+					NULL);
+			if (klattValues != NULL) {
+				for (p = 0; (p < N_KLATTP2) && (p < klattCount); p++)
+					frames[i].klatt_param[p] = klattValues[p];
+				(*env)->ReleaseShortArrayElements(env, jKlatt, klattValues,
+						JNI_ABORT);
+			}
+			(*env)->DeleteLocalRef(env, jKlatt);
+		}
+
+		(*env)->DeleteLocalRef(env, jFrame);
+	}
+
+	amplitude = (*env)->GetShortField(env, jSpect, spectFields.amplitude);
+	if (spectFields.duration != NULL)
+		duration = (*env)->GetIntField(env, jSpect, spectFields.duration);
+
+	if (spectFields.pitchenv != NULL) {
+		jobject jPitch = (*env)->GetObjectField(env, jSpect,
+				spectFields.pitchenv);
+		if (jPitch != NULL) {
+			jfieldID envField = (*env)->GetFieldID(env, pitchClass, "env",
+					"[S");
+			if (envField != NULL) {
+				jshortArray jEnv = (jshortArray) (*env)->GetObjectField(env,
+						jPitch, envField);
+				if (jEnv != NULL) {
+					jsize envCount = (*env)->GetArrayLength(env, jEnv);
+					jshort *envValues = (*env)->GetShortArrayElements(env,
+							jEnv, NULL);
+					if (envValues != NULL) {
+						for (i = 0; (i < 128) && (i < envCount); i++)
+							pitch_env[i] = (unsigned char) envValues[i];
+						have_pitch_env = 1;
+						(*env)->ReleaseShortArrayElements(env, jEnv,
+								envValues, JNI_ABORT);
+					}
+					(*env)->DeleteLocalRef(env, jEnv);
+				}
+			}
+			(*env)->DeleteLocalRef(env, jPitch);
+		}
+	}
+
+	if (jeditor_synthesize_spectseq(frames, frameCount, amplitude, duration,
+			have_pitch_env ? pitch_env : NULL, sample_rate, &pcm) == 0) {
+		wav = make_wav_file_pcm(pcm.samples, pcm.length, sample_rate,
+				&wav_length);
+		if (wav != NULL) {
+			result = (*env)->NewByteArray(env, (jsize) wav_length);
+			if (result != NULL)
+				(*env)->SetByteArrayRegion(env, result, 0, (jsize) wav_length,
+						(const jbyte *) wav);
+		}
+	}
+
+done:
+	free(wav);
+	jeditor_pcm_free(&pcm);
+	free(frames);
+	return result;
 }
 
 /*

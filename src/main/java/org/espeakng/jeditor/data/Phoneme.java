@@ -56,7 +56,7 @@ public class Phoneme{
 		if (!file.exists())
 			assert false : "From Phoneme class. File doesn't exist.";
 		
-		graph = new Graph(file.getName(), frameList);
+		graph = new Graph(file.getName(), frameList, this);
 
 	}
 	/**
@@ -125,14 +125,34 @@ public class Phoneme{
 			return;
 
 		String name = fileStem(file);
-		int count = frameList.size();
 
 		spect.name = name;
-		spect.numframes = count;
 		spect.file_format = 2; // include Klatt data, like espeakedit
 		file_format = 2;
 		fileName = name;
 		name_length = name.length();
+
+		synchroniseFrames();
+	}
+
+	/**
+	 * Synchronises the GUI frame data into {@link #spect} without changing the
+	 * sequence name. This is used before playing the edited sequence.
+	 */
+	public void prepareForPlayback() {
+		synchroniseFrames();
+	}
+
+	/**
+	 * Copies GUI frame edits into the native mirror and recomputes the frame
+	 * lengths needed by the synthesizer.
+	 */
+	private void synchroniseFrames() {
+		if (frameList == null)
+			return;
+
+		int count = frameList.size();
+		spect.numframes = count;
 		n = count;
 		amplitude = spect.amplitude;
 		max_y = spect.max_y;

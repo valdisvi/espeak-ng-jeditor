@@ -68,6 +68,24 @@ public class ESpeakService {
 	public static synchronized native byte[] nativeSynthesizeText(String text, String language, int speed, String dataPath);
 
 	/**
+	 * Synthesises the supplied spectral sequence directly from its frames and
+	 * peaks and returns the result as an in-memory WAV file.
+	 *
+	 * <p>Unlike {@link #nativeSynthesizePhonemes} this does not look the
+	 * phoneme up in the compiled espeak-ng data, so edits made in the spectral
+	 * editor are audible. The synthesis follows espeakedit's
+	 * {@code SpectSeq::MakeWave} / {@code SpectFrame::MakeWaveF}: keyframes are
+	 * connected with straight peak interpolation and the sequence is faded out
+	 * at the end.</p>
+	 *
+	 * @param spect    spectral sequence to synthesize
+	 * @param language voice/language name (reserved for future voice matching)
+	 * @param dataPath directory which contains {@code espeak-ng-data}, or null
+	 * @return WAV file bytes, or null if synthesis failed
+	 */
+	public static synchronized native byte[] nativeSynthesizeSpectSeq(SpectSeq spect, String language, String dataPath);
+
+	/**
 	 * Returns the phoneme/prosody trace produced by espeak-ng for the given
 	 * text. Each line contains the phoneme name, its duration and optionally
 	 * pitch information separated by tabs, matching the output of
@@ -152,6 +170,14 @@ public class ESpeakService {
 	public static void playPhoneme(String phonemes, String language, String dataPath) {
 		byte[] wav = nativeSynthesizePhonemes(phonemes, language, dataPath);
 		playWav(wav);
+	}
+
+	/**
+	 * Synthesizes and plays an edited spectral sequence. Any sound started by
+	 * a previous call is stopped first.
+	 */
+	public static void playSpectSeq(SpectSeq spect, String language, String dataPath) {
+		playWav(nativeSynthesizeSpectSeq(spect, language, dataPath));
 	}
 
 	/**

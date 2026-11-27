@@ -33,6 +33,66 @@ public class ESpeakServiceTest {
 	}
 
 	@Test
+	public void testNativeSynthesizeSpectSeqReflectsPeakEdits() {
+		String path = new java.io.File("../espeak-ng/phsource/vowel/aa")
+				.getAbsolutePath();
+		if (!new java.io.File(path).isFile()) {
+			log.warn("No espeak-ng source data available, skipping SpectSeq synthesis test");
+			return;
+		}
+
+		SpectSeq spect = new SpectSeq();
+		assertEquals("nativeGetSpectSeq failed", 0,
+				ESpeakService.nativeGetSpectSeq(spect, path));
+		assertNotNull(spect.frames);
+
+		String dataPath = new java.io.File("../espeak-ng").getAbsolutePath();
+		byte[] original = ESpeakService.nativeSynthesizeSpectSeq(spect, "en",
+				dataPath);
+		assertNotNull("Expected a synthesized waveform", original);
+		assertTrue("Expected a complete WAV file", original.length > 44);
+		assertEquals('R', original[0]);
+		assertEquals('I', original[1]);
+		assertEquals('F', original[2]);
+		assertEquals('F', original[3]);
+		assertEquals('W', original[8]);
+		assertEquals('A', original[9]);
+		assertEquals('V', original[10]);
+		assertEquals('E', original[11]);
+		assertTrue("Expected audible output", hasAudibleSample(original));
+
+		// Simulate a spectral edit: make the first formant of a keyframe
+		// much louder and move it slightly.
+		SpectFrame frame = spect.frames[0];
+		for (SpectFrame candidate : spect.frames) {
+			if (candidate.keyframe != 0 && candidate.peaks[0].pkheight > 0) {
+				frame = candidate;
+				break;
+			}
+		}
+		frame.keyframe = 1;
+		frame.peaks[0].pkheight =
+				(short) Math.min(32000, frame.peaks[0].pkheight + 4000);
+		frame.peaks[0].pkfreq =
+				(short) (frame.peaks[0].pkfreq - 40);
+
+		byte[] edited = ESpeakService.nativeSynthesizeSpectSeq(spect, "en",
+				dataPath);
+		assertNotNull("Expected a synthesized waveform after editing", edited);
+		assertTrue("Edited peaks must affect the waveform",
+				!java.util.Arrays.equals(original, edited));
+	}
+
+	private static boolean hasAudibleSample(byte[] wav) {
+		for (int i = 44; i + 1 < wav.length; i += 2) {
+			short sample = (short) ((wav[i] & 0xff) | (wav[i + 1] << 8));
+			if (Math.abs(sample) > 100)
+				return true;
+		}
+		return false;
+	}
+
+	@Test
 	public void testNativeGetEspeakNgVersion() {
 		log.info(ESpeakService.nativeGetEspeakNgVersion());
 	}
