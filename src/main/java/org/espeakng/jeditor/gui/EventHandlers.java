@@ -853,7 +853,7 @@ public class EventHandlers {
 			final int index =i;
 			MainWindow.tfFreq.get(i).addActionListener((ActionEvent ae) -> {
 				try {
-					mainW.focusedFrame.peaks[index].klt_bp = Short.parseShort(MainWindow.tfBp.get(index).getText());
+					mainW.focusedFrame.peaks[index].pkfreq = Short.parseShort(MainWindow.tfFreq.get(index).getText());
 					mainW.focusedPanel.repaint();
 				} catch (NumberFormatException ex) {
 					logger.warn(ex);
@@ -903,7 +903,7 @@ public class EventHandlers {
 			final int index =i;
 			MainWindow.tfBw.get(i).addActionListener((ActionEvent ae) -> {
 				try {
-					mainW.focusedFrame.peaks[index+1].klt_ap = Short.parseShort(MainWindow.tfAp.get(index).getText());
+					mainW.focusedFrame.peaks[index+1].klt_bw = Short.parseShort(MainWindow.tfBw.get(index).getText());
 					mainW.focusedPanel.repaint();
 				} catch (NumberFormatException ex) {
 					logger.warn(ex);
@@ -917,7 +917,7 @@ public class EventHandlers {
 			final int index =i;
 			MainWindow.tfAp.get(i).addActionListener((ActionEvent ae) -> {
 				try {
-					mainW.focusedFrame.peaks[index].klt_ap = Short.parseShort(MainWindow.tfAp.get(index).getText());
+					mainW.focusedFrame.peaks[index+1].klt_ap = Short.parseShort(MainWindow.tfAp.get(index).getText());
 					mainW.focusedPanel.repaint();
 				} catch (NumberFormatException ex) {
 					logger.warn(ex);

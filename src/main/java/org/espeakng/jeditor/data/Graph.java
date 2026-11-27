@@ -490,7 +490,7 @@ public class Graph {
 			MainWindow.tfBw.get(i).setText("" + (peaks[i + 1].klt_bw));
 		}
 		for (int i = 0; i < MainWindow.tfAp.size(); i++) {
-			MainWindow.tfAp.get(i).setText("" + (peaks[i].klt_ap));
+			MainWindow.tfAp.get(i).setText("" + (peaks[i + 1].klt_ap));
 		}
 		for (int i = 0; i < MainWindow.tfBp.size(); i++) {
 			MainWindow.tfBp.get(i).setText("" + (peaks[i + 1].klt_bp));
