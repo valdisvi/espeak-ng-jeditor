@@ -225,6 +225,7 @@ public class Phoneme{
 		}
 		spectFrame.markers = (short) markers;
 		spectFrame.amp_adjust = (short) frame.amp_adjust;
+		spectFrame.length_adjust = frame.length_adjust;
 		spectFrame.formants = frame.formants;
 		spectFrame.peaks = frame.peaks;
 		spectFrame.klaat_param = frame.klatt_param;
@@ -288,5 +289,41 @@ public class Phoneme{
 		if (frames[ix] == null)
 			return 0;
 		return (frames[ix].time - frames[frame].time) * 1000.0f + adjust;
+	}
+
+	/**
+	 * Returns the time from the given frame to the next keyframe in
+	 * milliseconds, mirroring {@code SpectSeq::GetFrameLength()} in
+	 * espeakedit.
+	 *
+	 * @param frames ordered frames, as currently displayed
+	 * @param frame  index of the frame whose length is wanted
+	 * @param plus   whether this frame's own length adjustment is included
+	 * @return length in milliseconds, or zero for the last frame
+	 */
+	static float getFrameLength(ArrayList<Frame> frames, int frame,
+			boolean plus) {
+		int numframes = frames.size();
+		if (frame < 0 || frame >= numframes - 1)
+			return 0;
+
+		Frame current = frames.get(frame);
+		if (current == null)
+			return 0;
+
+		float adjust = plus ? current.length_adjust : 0;
+		int ix;
+		for (ix = frame + 1; ix < numframes - 1; ix++) {
+			Frame next = frames.get(ix);
+			if (next != null && isKeyframe(next.peaks))
+				break;
+			if (next != null)
+				adjust += next.length_adjust;
+		}
+
+		Frame next = frames.get(ix);
+		if (next == null)
+			return 0;
+		return (float) ((next.time - current.time) * 1000.0 + adjust);
 	}
 }

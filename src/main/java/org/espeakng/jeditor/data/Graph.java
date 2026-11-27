@@ -453,6 +453,34 @@ public class Graph {
 		loadFrame(entry.getKey());
 	}
 
+	/**
+	 * Returns the time from the given frame to the next keyframe in
+	 * milliseconds. The currently displayed frames are used, so the result is
+	 * correct while zooming or after cut/paste operations.
+	 *
+	 * @param frame frame whose length is wanted
+	 * @param plus  whether this frame's own length adjustment is included
+	 * @return length in milliseconds
+	 */
+	public float getFrameLength(Frame frame, boolean plus) {
+		ArrayList<Frame> frames = new ArrayList<Frame>(mapPanels.values());
+		return Phoneme.getFrameLength(frames, frames.indexOf(frame), plus);
+	}
+
+	/**
+	 * Sets the length from the given frame to the next keyframe. Only the
+	 * difference from the unadjusted length is stored, matching
+	 * {@code FormantDlg::GetValues()} in espeakedit.
+	 *
+	 * @param frame    frame being edited
+	 * @param lengthMs requested length in milliseconds
+	 */
+	public void setFrameLength(Frame frame, int lengthMs) {
+		if (frame == null)
+			return;
+		frame.length_adjust = (float) (lengthMs - getFrameLength(frame, false));
+	}
+
 	public void loadFrame(JPanel currentPanel) {
 
 		Frame frameToLoad = mapPanels.get(currentPanel);
@@ -507,7 +535,7 @@ public class Graph {
 			MainWindow.tfBp.get(i).setText("" + (peaks[i + 1].klt_bp));
 		}
 
-		MainWindow.tfmS.setText(String.valueOf((int)(frameToLoad.time*1000)));
+		MainWindow.tfmS.setText(String.valueOf((int) (getFrameLength(frameToLoad, true) + 0.5f)));
 		MainWindow.spampF.setValue(frameToLoad.amp_adjust);
 
 		// Sequence-wide values are the same for every frame; refresh the

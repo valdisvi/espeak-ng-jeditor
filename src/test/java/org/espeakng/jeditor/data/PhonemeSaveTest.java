@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 import org.espeakng.jeditor.jni.ESpeakService;
@@ -154,6 +155,7 @@ public class PhonemeSaveTest {
 		frame.dx = 10;
 		frame.nx = 3;
 		frame.amp_adjust = 17;
+		frame.length_adjust = 12.5f;
 		frame.primarkers = 0x0100;
 		frame.markers[1] = true;
 		frame.markers[3] = true;
@@ -177,10 +179,58 @@ public class PhonemeSaveTest {
 		assertEquals(10f, spectFrame.dx, 0.0f);
 		assertEquals(3, spectFrame.nx);
 		assertEquals(17, spectFrame.amp_adjust);
+		assertEquals(12.5f, spectFrame.length_adjust, 0.0f);
 		assertEquals(0x010a, spectFrame.markers);
 		assertEquals(1, spectFrame.keyframe);
 		assertArrayEquals(frame.spect_data, spectFrame.spect);
 		assertEquals(frame.peaks[2], spectFrame.peaks[2]);
+	}
+
+	@Test
+	public void testFrameLoaderCopiesLengthAdjust() {
+		SpectFrame nativeFrame = new SpectFrame();
+		nativeFrame.length_adjust = 7.5f;
+
+		Frame frame = new Frame();
+		frame.frameLoader(nativeFrame, 2, 100.0, 0);
+
+		assertEquals(7.5f, frame.length_adjust, 0.0f);
+	}
+
+	@Test
+	public void testFrameLengthToNextKeyframe() {
+		ArrayList<Frame> frames = new ArrayList<Frame>();
+		for (int i = 0; i < 3; i++) {
+			Frame frame = new Frame();
+			frame.peaks = new Peak_t[9];
+			for (int p = 0; p < 9; p++)
+				frame.peaks[p] = new Peak_t((short) (p * 100), (short) 0,
+						(short) 10, (short) 20, (short) 30, (short) 40,
+						(short) 50);
+			frames.add(frame);
+		}
+
+		frames.get(0).time = 0.0;
+		frames.get(1).time = 0.05;
+		frames.get(2).time = 0.1;
+		frames.get(0).peaks[0].pkheight = 100;
+		frames.get(2).peaks[0].pkheight = 100;
+		frames.get(0).length_adjust = 2.5f;
+		frames.get(1).length_adjust = 1.5f;
+
+		assertEquals(101.5f, Phoneme.getFrameLength(frames, 0, false),
+				0.001f);
+		assertEquals(104.0f, Phoneme.getFrameLength(frames, 0, true),
+				0.001f);
+
+		// Editing the field stores only the delta against the unadjusted
+		// length, as FormantDlg::GetValues() does.
+		int requested = 120;
+		frames.get(0).length_adjust = requested
+				- Phoneme.getFrameLength(frames, 0, false);
+		assertEquals(120.0f, Phoneme.getFrameLength(frames, 0, true),
+				0.001f);
+		assertEquals(0.0f, Phoneme.getFrameLength(frames, 2, true), 0.0f);
 	}
 
 	@Test

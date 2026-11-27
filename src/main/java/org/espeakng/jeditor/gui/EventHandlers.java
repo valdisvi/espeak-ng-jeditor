@@ -28,6 +28,7 @@ import javax.swing.event.ChangeListener;
 
 import org.apache.log4j.Logger;
 import org.espeakng.jeditor.data.Command;
+import org.espeakng.jeditor.data.Graph;
 import org.espeakng.jeditor.data.Phoneme;
 import org.espeakng.jeditor.data.PhonemeLoad;
 import org.espeakng.jeditor.data.PhonemeSave;
@@ -938,6 +939,26 @@ public class EventHandlers {
 				}
 			});
 		}
+
+		// Frame length (mS to the next keyframe)
+		MainWindow.tfmS.addActionListener((ActionEvent ae) -> {
+			if (mainW.focusedFrame == null)
+				return;
+			Phoneme phoneme = getSelectedPhoneme();
+			if (phoneme == null || phoneme.getGraph() == null)
+				return;
+			try {
+				int value = Integer.parseInt(MainWindow.tfmS.getText().trim());
+				Graph graph = phoneme.getGraph();
+				graph.setFrameLength(mainW.focusedFrame, value);
+				MainWindow.tfmS.setText(String.valueOf(
+						(int) (graph.getFrameLength(mainW.focusedFrame, true) + 0.5f)));
+				if (mainW.focusedPanel != null)
+					mainW.focusedPanel.repaint();
+			} catch (NumberFormatException ex) {
+				logger.warn(ex);
+			}
+		});
 
 		// Frame amplitude (% amp - Frame)
 		MainWindow.spampF.addChangeListener((ChangeEvent ce) -> {

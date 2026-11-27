@@ -12,6 +12,7 @@ public class Frame {
 	public double time;
 	public double pitch;
 	public double length;
+	public float length_adjust;
 	public double dx;
 	int file_format;
 	public int nx;
@@ -45,6 +46,7 @@ public class Frame {
 		time = frames.time;
 		pitch = frames.pitch;
 		length = frames.length;
+		length_adjust = frames.length_adjust;
 		dx = frames.dx;
 		nx = frames.nx;
 		amp_adjust = frames.amp_adjust;
