@@ -170,6 +170,7 @@ public class PhonemeSaveTest {
 		frame.peaks[2].pkheight = 900;
 		frame.klatt_param = new short[14];
 		frame.spect_data = new int[] { 1, 2, 3 };
+		frame.keyframe = true;
 
 		SpectFrame spectFrame = new SpectFrame();
 		Phoneme.syncFrame(frame, spectFrame);

@@ -231,8 +231,9 @@ public class Phoneme{
 		spectFrame.klaat_param = frame.klatt_param;
 		spectFrame.spect = frame.spect_data;
 
-		// A frame is a keyframe when any peak has a height, matching the loader.
-		spectFrame.keyframe = isKeyframe(frame.peaks) ? 1 : 0;
+		// A frame is a keyframe when its keyframe flag is set; interpolation
+		// can give non-keyframes peak heights without making them keyframes.
+		spectFrame.keyframe = frame.keyframe ? 1 : 0;
 	}
 
 	/**
@@ -247,7 +248,7 @@ public class Phoneme{
 		return name;
 	}
 
-	static boolean isKeyframe(Peak_t[] peaks) {
+	public static boolean isKeyframe(Peak_t[] peaks) {
 		if (peaks == null)
 			return false;
 		for (int i = 0; i < peaks.length && i < 9; i++) {
@@ -315,7 +316,7 @@ public class Phoneme{
 		int ix;
 		for (ix = frame + 1; ix < numframes - 1; ix++) {
 			Frame next = frames.get(ix);
-			if (next != null && isKeyframe(next.peaks))
+			if (next != null && next.keyframe)
 				break;
 			if (next != null)
 				adjust += next.length_adjust;

@@ -36,6 +36,7 @@ public class Frame {
 	static int default_width[] = { 750, 500, 550, 550, 600, 700, 700, 700, 700 };
 	static int default_klt_bw[] = { 89, 90, 140, 260, 260, 260, 500, 500, 500 };
 	public boolean selected = false;
+	public boolean keyframe = false;
 	public static boolean bass_reduction = true;
 
 	public void frameLoader(SpectFrame frames, int file_format, double max_y, int  amplitude) {
@@ -61,6 +62,7 @@ public class Frame {
 		primarkers = frames.markers;
 		formants = frames.formants;
 		peaks = frames.peaks;
+		keyframe = frames.keyframe != 0;
 		klatt_param = frames.klaat_param;
 		spect_data = frames.spect;
 		//max_y = frames.max_y;

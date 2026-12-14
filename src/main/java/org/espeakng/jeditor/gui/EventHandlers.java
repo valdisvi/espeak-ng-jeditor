@@ -32,6 +32,7 @@ import org.espeakng.jeditor.data.Graph;
 import org.espeakng.jeditor.data.Phoneme;
 import org.espeakng.jeditor.data.PhonemeLoad;
 import org.espeakng.jeditor.data.PhonemeSave;
+import org.espeakng.jeditor.data.Vowel;
 import org.espeakng.jeditor.data.VowelChart;
 
 import org.espeakng.jeditor.data.ProsodyGraph;
@@ -682,16 +683,44 @@ public class EventHandlers {
 	};
 	
 	ActionListener showDocumentation = (ActionEvent arg0) -> {
+		File file = findDocumentationFile();
+		if (file == null) {
+			JOptionPane.showMessageDialog(mainW,
+					"Documentation was not found in the docs directory.",
+					"Documentation", JOptionPane.WARNING_MESSAGE);
+			return;
+		}
+
 		Desktop desktop = Desktop.isDesktopSupported() ? Desktop.getDesktop() : null;
-		File file = new File("./docs/docindex.html");
 		if (desktop != null && desktop.isSupported(Desktop.Action.BROWSE)) {
 			try {
 				desktop.browse(file.toURI());
+				return;
 			} catch (IOException e) {
 				logger.warn(e);
 			}
 		}
+
+		JOptionPane.showMessageDialog(mainW,
+				"Could not open " + file.getAbsolutePath(), "Documentation",
+				JOptionPane.WARNING_MESSAGE);
 	};
+
+	/**
+	 * Returns the documentation entry point to open. espeakedit ships a
+	 * generated {@code docindex.html}; this project keeps its documentation as
+	 * Markdown, so the index is only preferred when it exists.
+	 */
+	private File findDocumentationFile() {
+		File[] candidates = { new File("./docs/docindex.html"),
+				new File("./docs/editor.md"), new File("./docs/editor_if.md"),
+				new File("./README.md") };
+		for (File candidate : candidates) {
+			if (candidate.isFile())
+				return candidate;
+		}
+		return null;
+	}
 	
 	/**
 	 * Returns the vowel-chart data file for the given language. Generated
@@ -720,8 +749,21 @@ public class EventHandlers {
 
 	ActionListener exportDirectoryVowelFiles = (ActionEvent e) -> {
 		fileChooser = new JFileChooser(findVowelChartDirectory());
-		if (e.getSource() == mainW.menuItemFromDirectoryVowelFiles && fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-			VowelChart.createAndShowGui(fileChooser.getSelectedFile().getPath(), mainW);
+		fileChooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+		if (e.getSource() == mainW.menuItemFromDirectoryVowelFiles
+				&& fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
+			File directory = fileChooser.getSelectedFile();
+			List<Vowel> vowels = VowelChart.createFromDirectory(directory);
+			if (vowels.isEmpty()) {
+				JOptionPane.showMessageDialog(mainW,
+						"No vowel files were found in "
+								+ directory.getAbsolutePath()
+								+ ".\nA vowel file needs at least three keyframes "
+								+ "and a vowel-centre marker.",
+						"Vowel chart", JOptionPane.WARNING_MESSAGE);
+				return;
+			}
+			VowelChart.createAndShowGui(vowels, directory.getName());
 		}
 	};
 	
@@ -885,6 +927,8 @@ public class EventHandlers {
 					short value = Short.parseShort(MainWindow.tfHeight.get(index).getText());
 					value = (short) (value << 6);
 					mainW.focusedFrame.peaks[index].pkheight = value;
+					mainW.focusedFrame.keyframe = Phoneme
+							.isKeyframe(mainW.focusedFrame.peaks);
 					mainW.focusedPanel.repaint();
 				} catch (NumberFormatException ex) {
 					logger.warn(ex);

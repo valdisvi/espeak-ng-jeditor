@@ -64,9 +64,9 @@ public class ToolsMenuItemTest {
 	
 	@Test
 	public void vowelsFromVowelFilesTest() {
-		File selectedFile = EspeakNgData.vowelChart("ru");
-		Assume.assumeTrue("Russian vowel chart data not found",
-				selectedFile != null && selectedFile.isFile());
+		File selectedFile = EspeakNgData.file("phsource/vowel");
+		Assume.assumeTrue("Directory of vowel files not found",
+				selectedFile != null && selectedFile.isDirectory());
 		final int tabCount = MainWindow.tabbedPaneGraphs.getTabCount();
 		fixture.menuItem(mainW.menuItemFromDirectoryVowelFiles.getText()).click();
 		fixture.fileChooser().selectFile(selectedFile);

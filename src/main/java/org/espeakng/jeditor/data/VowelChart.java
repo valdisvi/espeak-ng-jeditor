@@ -12,6 +12,8 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Scanner;
 import java.util.StringTokenizer;
@@ -23,6 +25,9 @@ import javax.swing.JTabbedPane;
 import org.apache.log4j.Logger;
 import org.espeakng.jeditor.gui.MainWindow;
 import org.espeakng.jeditor.jni.ESpeakService;
+import org.espeakng.jeditor.jni.Peak_t;
+import org.espeakng.jeditor.jni.SpectFrame;
+import org.espeakng.jeditor.jni.SpectSeq;
 
 //this class uses espeak-ng/phsource/vowelcharts folder for creating vowel charts
 public class VowelChart extends JPanel {
@@ -332,6 +337,98 @@ public class VowelChart extends JPanel {
 		vc.phonemeTable = new File(path).getName();
 		tabbedPaneGraphs.addTab(new File(path).getName(), new JScrollPane(new JPanel().add(vc)));
 
+	}
+
+	/**
+	 * Shows a chart built from a directory of spectral (SpectSeq) files. This
+	 * mirrors espeakedit's {@code VowelChartDir()}: each file must contain at
+	 * least three keyframes and one frame marked as the vowel centre, and the
+	 * first/second formants of the vowel centre and the last keyframe are
+	 * plotted.
+	 *
+	 * @param vowels chart entries, usually from
+	 *               {@link #createFromDirectory(File)}
+	 * @param title  tab title
+	 */
+	public static void createAndShowGui(List<Vowel> vowels, String title) {
+		VowelChart vc = new VowelChart(vowels);
+		vc.phonemeTable = title;
+		tabbedPaneGraphs.addTab(title, new JScrollPane(new JPanel().add(vc)));
+	}
+
+	/** Frflags bit marking the centre point of a vowel. */
+	private static final int FRFLAG_VOWEL_CENTRE = 0x02;
+
+	/**
+	 * Builds chart entries from every spectral file in {@code directory}.
+	 * Files which cannot be loaded, or which are not vowel sequences, are
+	 * skipped.
+	 *
+	 * @param directory directory of SpectSeq files
+	 * @return chart entries in file-name order
+	 */
+	public static List<Vowel> createFromDirectory(File directory) {
+		List<Vowel> vowels = new ArrayList<>();
+		if (directory == null || !directory.isDirectory())
+			return vowels;
+
+		File[] files = directory.listFiles();
+		if (files == null)
+			return vowels;
+		Arrays.sort(files, Comparator.comparing(File::getName));
+
+		for (File file : files) {
+			if (!file.isFile())
+				continue;
+			Vowel vowel = createFromSpectSeq(file);
+			if (vowel != null)
+				vowels.add(vowel);
+		}
+		return vowels;
+	}
+
+	/**
+	 * Reads a single SpectSeq file and returns its vowel entry, or
+	 * {@code null} when it does not qualify as a vowel file.
+	 */
+	static Vowel createFromSpectSeq(File file) {
+		SpectSeq spect = new SpectSeq();
+		int status = ESpeakService.nativeGetSpectSeq(spect,
+				file.getAbsolutePath());
+		if (status != 0 || spect.frames == null || spect.numframes <= 0)
+			return null;
+
+		int keyframeCount = 0;
+		SpectFrame vowelCentre = null;
+		SpectFrame lastKeyframe = null;
+		int frameCount = Math.min(spect.numframes, spect.frames.length);
+		for (int i = 0; i < frameCount; i++) {
+			SpectFrame frame = spect.frames[i];
+			if (frame == null || frame.keyframe == 0)
+				continue;
+			keyframeCount++;
+			lastKeyframe = frame;
+			if ((frame.markers & FRFLAG_VOWEL_CENTRE) != 0)
+				vowelCentre = frame;
+		}
+
+		if (keyframeCount < 3 || vowelCentre == null || lastKeyframe == null)
+			return null;
+		if (vowelCentre.peaks == null || vowelCentre.peaks.length < 4
+				|| lastKeyframe.peaks == null
+				|| lastKeyframe.peaks.length < 3)
+			return null;
+
+		Peak_t[] centrePeaks = vowelCentre.peaks;
+		Peak_t[] endPeaks = lastKeyframe.peaks;
+		int f1 = centrePeaks[1].pkfreq;
+		int f2 = centrePeaks[2].pkfreq;
+		int f3 = centrePeaks[3].pkfreq;
+		int endF1 = endPeaks[1].pkfreq;
+		int endF2 = endPeaks[2].pkfreq;
+
+		return new Vowel(Phoneme.fileStem(file), 0, f1, f2, f3, endF1, endF2,
+				f3);
 	}
 
 	public static void vowelOpen(File file, MainWindow mainW) {

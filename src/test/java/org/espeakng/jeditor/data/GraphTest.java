@@ -1,9 +1,14 @@
 package org.espeakng.jeditor.data;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertTrue;
 
 import java.awt.Graphics;
 import java.util.ArrayList;
 
+import org.espeakng.jeditor.jni.Peak_t;
 import org.espeakng.jeditor.jni.SpectFrame;
 import org.junit.BeforeClass;
 import org.junit.Rule;
@@ -21,7 +26,7 @@ public class GraphTest {
 	
 	
 	 @BeforeClass
-	   public static void beforeClass() {
+	 public static void beforeClass() {
 		 SpectFrame frames = new SpectFrame();
 		 frameList = new ArrayList<Frame>();
 		 frameList.add(new Frame());
@@ -34,7 +39,66 @@ public class GraphTest {
 	 public void test(){
 
 	 }
-	
 
+	/**
+	 * The clipboard stores deep copies so later edits to the displayed frames
+	 * do not change what is pasted.
+	 */
+	@Test
+	public void cloneFrameIsDeepCopy() {
+		Frame source = frameWithPeaks();
+		Frame copy = Graph.cloneFrame(source);
 
+		assertNotSame(source, copy);
+		assertNotSame(source.peaks, copy.peaks);
+		assertNotSame(source.peaks[1], copy.peaks[1]);
+		assertEquals(source.peaks[1].pkfreq, copy.peaks[1].pkfreq);
+		assertEquals(source.keyframe, copy.keyframe);
+
+		copy.peaks[1].pkfreq = 999;
+		assertTrue("clone must not alias the source peak",
+				source.peaks[1].pkfreq != 999);
+	}
+
+	/**
+	 * Copying peaks follows SpectFrame::CopyPeaks(): peaks, Klatt parameters
+	 * and the keyframe flag all move together.
+	 */
+	@Test
+	public void copyFramePeaksCopiesPeaksAndKeyframe() {
+		Frame source = frameWithPeaks();
+		Frame destination = frameWithPeaks();
+		destination.peaks[0].pkfreq = 1;
+		destination.keyframe = false;
+
+		Graph.copyFramePeaks(source, destination);
+
+		assertEquals(source.peaks[0].pkfreq, destination.peaks[0].pkfreq);
+		assertEquals(source.peaks[0].pkheight, destination.peaks[0].pkheight);
+		assertEquals(source.klatt_param[0], destination.klatt_param[0]);
+		assertTrue(destination.keyframe);
+
+		source.keyframe = false;
+		destination.keyframe = true;
+		Graph.copyFramePeaks(source, destination);
+		assertFalse(destination.keyframe);
+	}
+
+	private static Frame frameWithPeaks() {
+		Frame frame = new Frame();
+		frame.time = 0.5;
+		frame.keyframe = true;
+		frame.peaks = new Peak_t[9];
+		frame.formants = new org.espeakng.jeditor.jni.Formant_t[9];
+		frame.klatt_param = new short[14];
+		for (int i = 0; i < 9; i++) {
+			frame.peaks[i] = new Peak_t((short) (100 * (i + 1)),
+					(short) (i + 1), (short) 20, (short) 20, (short) 30,
+					(short) 40, (short) 50);
+			frame.formants[i] = new org.espeakng.jeditor.jni.Formant_t(
+					(short) i, (short) i);
+		}
+		frame.klatt_param[0] = 7;
+		return frame;
+	}
 }
