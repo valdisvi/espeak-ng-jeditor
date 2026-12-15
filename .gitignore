@@ -13,3 +13,4 @@ lib/*
 /bin/
 graph.png
 src/main/c/speak
+*.iml
