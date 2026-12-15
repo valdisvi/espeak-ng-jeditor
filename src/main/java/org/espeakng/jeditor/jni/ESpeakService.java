@@ -54,6 +54,21 @@ public class ESpeakService {
 	public static synchronized native byte[] nativeSynthesizePhonemes(String phonemes, String language, String dataPath);
 
 	/**
+	 * Synthesizes phoneme mnemonics with explicit eSpeak parameter overrides,
+	 * used by the prosody editor to play back edited pitch and length.
+	 *
+	 * @param phonemes phoneme mnemonics
+	 * @param language voice/language used for the phoneme table lookup
+	 * @param dataPath directory which contains {@code espeak-ng-data}, or null
+	 * @param rate     speaking rate (wpm), or 0 to keep the current rate
+	 * @param pitch    pitch parameter 0..99, or -1 to keep the current pitch
+	 * @param range    pitch range parameter 0..99, or -1 to keep the current range
+	 * @return WAV file bytes, or null if synthesis failed
+	 */
+	public static synchronized native byte[] nativeSynthesizePhonemeOptions(String phonemes,
+			String language, String dataPath, int rate, int pitch, int range);
+
+	/**
 	 * Synthesizes ordinary text through the espeak-ng API and returns the
 	 * result as an in-memory WAV file. No external espeak-ng process is
 	 * started.
@@ -488,6 +503,28 @@ public class ESpeakService {
 	 * @return 0 on success, non-zero (errno) on failure
 	 */
 	public static native int nativeSaveSpectSeq(SpectSeq spect, String fileName);
+
+	/**
+	 * Saves a selection of frames, like the reference editor's
+	 * {@code SpectSeq::Save(stream, selection)}. The caller supplies a
+	 * SpectSeq that already holds only the selected frames; unlike
+	 * {@link #nativeSaveSpectSeq}, the sequence {@code max_y} value is stored
+	 * in the header so that the written selection keeps its vertical scale.
+	 *
+	 * @param spect    spectral sequence holding the selected frames
+	 * @param fileName target file name
+	 * @return 0 on success, non-zero (errno) on failure
+	 */
+	public static native int nativeSaveSpectSeqSelection(SpectSeq spect, String fileName);
+
+	/**
+	 * Returns the identifiers of the voices known to eSpeak NG for the given
+	 * data location. This populates the Voice menu dynamically.
+	 *
+	 * @param dataPath directory containing {@code espeak-ng-data}
+	 * @return voice identifiers in the order reported by eSpeak NG
+	 */
+	public static synchronized native String[] nativeListVoices(String dataPath);
 
 	/**
 	 * Function returns array of phoneme strings which was got by calling

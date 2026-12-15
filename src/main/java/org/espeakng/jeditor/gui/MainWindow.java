@@ -58,6 +58,8 @@ public class MainWindow extends JFrame {
 	public JMenuItem menuItemOpen2;
 	public JMenuItem menuItemSave;
 	public JMenuItem menuItemSaveAs;
+	public JMenuItem menuItemSaveSelection;
+	public JMenuItem menuItemSavePitchEnvelope;
 	public JMenuItem menuItemClose;
 	public JMenuItem menuItemCloseAll;
 	public JMenuItem menuItemExportGraph;
@@ -75,6 +77,7 @@ public class MainWindow extends JFrame {
 	
 	// menuBar group Voice
 	public JMenu menuVoice;
+	public JMenuItem menuItemSelectVoice;
 	public JMenuItem menuItemSelectVoiceVariant;
 	public ButtonGroup groupOfVoices;
 	public JMenu menuSelectVoice;
@@ -124,13 +127,17 @@ public class MainWindow extends JFrame {
 	public JMenuItem menuItemPLItalian;
 	public JMenuItem menuItemPLRussian;
 	public JMenuItem menuItemCountWordOccurrences;
+	public JMenuItem menuItemConvertToUtf8;
 	// menuBar group Compile
 	public JMenu mnCompile;
 	public JMenuItem menuItemCompileDictionary;
 	public JMenuItem menuItemCompileDictionarydebug;
 	public JMenuItem menuItemCompilePhonemeData;
+	public JMenuItem menuItemCompileSampleRate;
 	public JMenuItem menuItemCompileMbrolaPhonemes;
 	public JMenuItem menuItemCompileIntonationData;
+	public JMenuItem menuItemLayoutRules;
+	public JMenuItem menuItemSortRules;
 	// menuBar group Help
 	public JMenu menuHelp;
 	public JMenuItem menuItemEspeakDocumentation;
@@ -170,6 +177,7 @@ public class MainWindow extends JFrame {
 	public JButton btnShowRules;
 	public JButton btnShowIPA;
 	public JPanel panel_Spect;
+	public PitchEnvelopeGraph pitchEnvelopeGraph;
 	public JPopupMenu pmenu;
 	public JMenuItem openMI;
 	public JMenuItem exportMI;
@@ -324,6 +332,16 @@ public class MainWindow extends JFrame {
 		menuItemSaveAs.setVisible(false);
 		mnFile.add(menuItemSaveAs);
 
+		menuItemSaveSelection = new JMenuItem("Save Selection");
+		menuItemSaveSelection.setName("Save Selection");
+		menuItemSaveSelection.setVisible(false);
+		mnFile.add(menuItemSaveSelection);
+
+		menuItemSavePitchEnvelope = new JMenuItem("Save Pitch Envelope");
+		menuItemSavePitchEnvelope.setName("Save Pitch Envelope");
+		menuItemSavePitchEnvelope.setVisible(false);
+		mnFile.add(menuItemSavePitchEnvelope);
+
 		menuItemClose = new JMenuItem("Close");
 		menuItemClose.setName("Close");
 		menuItemClose.setVisible(false);
@@ -386,6 +404,10 @@ public class MainWindow extends JFrame {
 		menuVoice = new JMenu("Voice");
 		menuVoice.setName("Voice");
 		mMenuBar.add(menuVoice);
+
+		menuItemSelectVoice = new JMenuItem("Select Voice...");
+		menuItemSelectVoice.setName("Select Voice...");
+		menuVoice.add(menuItemSelectVoice);
 
 		menuItemSelectVoiceVariant = new JMenuItem("Select Voice Variant...");
 		menuItemSelectVoiceVariant.setName("Select Voice Variant...");
@@ -565,6 +587,10 @@ public class MainWindow extends JFrame {
 		menuItemPLRussian.setName(menuItemPLRussian.getText());
 		menuProcessLexicon.add(menuItemPLRussian);
 
+		menuItemConvertToUtf8 = new JMenuItem("Convert file to UTF8...");
+		menuItemConvertToUtf8.setName("Convert file to UTF8...");
+		menuTools.add(menuItemConvertToUtf8);
+
 		menuItemCountWordOccurrences = new JMenuItem("Count word occurrences...");
 		menuItemCountWordOccurrences.setName("Count word occurrences...");
 		menuTools.add(menuItemCountWordOccurrences);
@@ -589,6 +615,10 @@ public class MainWindow extends JFrame {
 		menuItemCompilePhonemeData.setName(menuItemCompilePhonemeData.getText());
 		mnCompile.add(menuItemCompilePhonemeData);
 
+		menuItemCompileSampleRate = new JMenuItem("Compile at sample rate");
+		menuItemCompileSampleRate.setName(menuItemCompileSampleRate.getText());
+		mnCompile.add(menuItemCompileSampleRate);
+
 		menuItemCompileMbrolaPhonemes = new JMenuItem("Compile mbrola phonemes list...");
         menuItemCompileMbrolaPhonemes.setName(menuItemCompileMbrolaPhonemes.getText());
 		mnCompile.add(menuItemCompileMbrolaPhonemes);
@@ -596,6 +626,16 @@ public class MainWindow extends JFrame {
 		menuItemCompileIntonationData = new JMenuItem("Compile intonation data");
 		menuItemCompileIntonationData.setName(menuItemCompileIntonationData.getText());
 		mnCompile.add(menuItemCompileIntonationData);
+
+		mnCompile.add(new JSeparator());
+
+		menuItemLayoutRules = new JMenuItem("Layout *_rules file");
+		menuItemLayoutRules.setName("Layout rules file");
+		mnCompile.add(menuItemLayoutRules);
+
+		menuItemSortRules = new JMenuItem("Sort *_rules file");
+		menuItemSortRules.setName("Sort rules file");
+		mnCompile.add(menuItemSortRules);
 
 		////////////////
 		// Help group //
@@ -1088,8 +1128,16 @@ getContentPane().setLayout(groupLayout);
 		spms.setModel(new SpinnerNumberModel(0, 0, 40000, 1));
 		spms.setBounds(20, 481, compWidth, compHeight);
 		panel_Spect.add(spms);
-		
-		
+
+		pitchEnvelopeGraph = new PitchEnvelopeGraph();
+		pitchEnvelopeGraph.setBounds(225, 380, 260, 125);
+		panel_Spect.add(pitchEnvelopeGraph);
+	}
+	
+	/** Selects the phoneme shown by the pitch envelope editor. */
+	public void setPitchEnvelopePhoneme(org.espeakng.jeditor.data.Phoneme phoneme) {
+		if (pitchEnvelopeGraph != null)
+			pitchEnvelopeGraph.setPhoneme(phoneme);
 	}
 		
 }

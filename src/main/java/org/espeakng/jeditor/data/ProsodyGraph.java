@@ -11,13 +11,21 @@ import java.awt.RenderingHints;
 import java.awt.Rectangle;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.Scrollable;
+import javax.swing.SwingUtilities;
 
 /**
  * A read-only prosody graph modelled after the Prosody window of espeakedit.
@@ -53,19 +61,231 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 	private static final Color SECONDARY_STRESS = new Color(150, 150, 225);
 	private static final Color LABEL = new Color(55, 55, 55);
 	private static final Color MESSAGE = new Color(120, 120, 120);
+	private static final Color SELECTED = new Color(220, 20, 20);
 
 	private List<ProsodyPhoneme> phonemes = new ArrayList<>();
+	private int selectedIndex = -1;
+
+	/** Callback used to play the edited phoneme list (F2 / context menu). */
+	public interface PlaybackHandler {
+		void play(List<ProsodyPhoneme> phonemes);
+	}
+
+	/** Callback used to display information about the selected phoneme. */
+	public interface StatusListener {
+		void show(String text);
+	}
+
+	private PlaybackHandler playbackHandler;
+	private StatusListener statusListener;
 
 	public ProsodyGraph() {
 		setName("prosodyGraph");
 		setBackground(BACKGROUND);
 		setOpaque(true);
+		setFocusable(true);
 		addComponentListener(new ComponentAdapter() {
 			@Override
 			public void componentResized(ComponentEvent e) {
 				revalidate();
 			}
 		});
+		addMouseListener(new MouseAdapter() {
+			@Override
+			public void mousePressed(MouseEvent e) {
+				requestFocusInWindow();
+				int hit = phonemeAt(e.getX(), e.getY());
+				if (hit >= 0) {
+					selectPhoneme(hit);
+					if (SwingUtilities.isRightMouseButton(e)) {
+						showPopup(e.getX(), e.getY());
+					}
+				} else if (SwingUtilities.isRightMouseButton(e)) {
+					showPopup(e.getX(), e.getY());
+				}
+			}
+		});
+		addKeyListener(new KeyAdapter() {
+			@Override
+			public void keyPressed(KeyEvent e) {
+				handleKey(e);
+			}
+		});
+	}
+
+	public void setPlaybackHandler(PlaybackHandler playbackHandler) {
+		this.playbackHandler = playbackHandler;
+	}
+
+	public void setStatusListener(StatusListener statusListener) {
+		this.statusListener = statusListener;
+	}
+
+	public int getSelectedIndex() {
+		return selectedIndex;
+	}
+
+	public void selectPhoneme(int index) {
+		if (phonemes.isEmpty()) {
+			selectedIndex = -1;
+			return;
+		}
+		if (index < 0)
+			index = 0;
+		if (index >= phonemes.size())
+			index = phonemes.size() - 1;
+		selectedIndex = index;
+		describeSelected();
+		repaint();
+	}
+
+	private void describeSelected() {
+		if (statusListener == null || selectedIndex < 0 || selectedIndex >= phonemes.size())
+			return;
+		ProsodyPhoneme phoneme = phonemes.get(selectedIndex);
+		StringBuilder builder = new StringBuilder();
+		builder.append("Stress ").append(phoneme.getStress())
+				.append("   Amp ").append(phoneme.getAmplitude())
+				.append("   LengthMod ").append(phoneme.getLengthMod())
+				.append("   Pitch ").append((int) Math.round(phoneme.getAveragePitch()))
+				.append("   ").append(phoneme.getEnvName())
+				.append("   (").append(phoneme.getName()).append(")");
+		statusListener.show(builder.toString());
+	}
+
+	private void handleKey(KeyEvent event) {
+		int key = event.getKeyCode();
+		if (phonemes.isEmpty() || key == KeyEvent.VK_TAB)
+			return;
+		if (selectedIndex < 0)
+			selectPhoneme(0);
+		switch (key) {
+		case KeyEvent.VK_F2:
+			playEdited();
+			return;
+		case KeyEvent.VK_LEFT:
+			selectPhoneme(selectedIndex - 1);
+			return;
+		case KeyEvent.VK_RIGHT:
+			selectPhoneme(selectedIndex + 1);
+			return;
+		case KeyEvent.VK_UP:
+			if (selectedIndex >= 0) {
+				if (event.isControlDown())
+					phonemes.get(selectedIndex).changePitchRange(5.0);
+				else
+					phonemes.get(selectedIndex).shiftPitch(2.0);
+				describeSelected();
+				repaint();
+			}
+			return;
+		case KeyEvent.VK_DOWN:
+			if (selectedIndex >= 0) {
+				if (event.isControlDown())
+					phonemes.get(selectedIndex).changePitchRange(-5.0);
+				else
+					phonemes.get(selectedIndex).shiftPitch(-2.0);
+				describeSelected();
+				repaint();
+			}
+			return;
+		case KeyEvent.VK_COMMA:
+		case KeyEvent.VK_LESS:
+		case KeyEvent.VK_PERIOD:
+		case KeyEvent.VK_GREATER:
+			if (selectedIndex >= 0) {
+				ProsodyPhoneme phoneme = phonemes.get(selectedIndex);
+				int delta = (key == KeyEvent.VK_COMMA || key == KeyEvent.VK_LESS) ? -5 : 5;
+				phoneme.setLengthMod(phoneme.getLengthMod() + delta);
+				describeSelected();
+				revalidate();
+				repaint();
+			}
+			return;
+		default:
+		}
+	}
+
+	private void playEdited() {
+		if (playbackHandler != null)
+			playbackHandler.play(Collections.unmodifiableList(phonemes));
+	}
+
+	private void showPopup(int x, int y) {
+		if (selectedIndex < 0 || selectedIndex >= phonemes.size())
+			return;
+		final ProsodyPhoneme phoneme = phonemes.get(selectedIndex);
+		JPopupMenu popup = new JPopupMenu();
+
+		javax.swing.JMenu envelopeMenu = new javax.swing.JMenu("Pitch envelope");
+		for (int i = 0; i < ProsodyPhoneme.ENVELOPE_NAMES.length; i++) {
+			final int env = i;
+			JMenuItem item = new JMenuItem(ProsodyPhoneme.ENVELOPE_NAMES[i]);
+			item.addActionListener(a -> {
+				phoneme.setEnv(env);
+				describeSelected();
+				repaint();
+			});
+			envelopeMenu.add(item);
+		}
+		popup.add(envelopeMenu);
+
+		JMenuItem amplitude = new JMenuItem("Amplitude");
+		amplitude.addActionListener(a -> {
+			String input = JOptionPane.showInputDialog(this, "Amplitude",
+					String.valueOf(phoneme.getAmplitude()));
+			if (input == null)
+				return;
+			try {
+				phoneme.setAmplitude(Integer.parseInt(input.trim()));
+				describeSelected();
+				repaint();
+			} catch (NumberFormatException ex) {
+				// ignore invalid input
+			}
+		});
+		popup.add(amplitude);
+
+		JMenuItem length = new JMenuItem("Length");
+		length.addActionListener(a -> {
+			String input = JOptionPane.showInputDialog(this, "Length",
+					String.valueOf(phoneme.getLengthMod()));
+			if (input == null)
+				return;
+			try {
+				phoneme.setLengthMod(Integer.parseInt(input.trim()));
+				describeSelected();
+				revalidate();
+				repaint();
+			} catch (NumberFormatException ex) {
+				// ignore invalid input
+			}
+		});
+		popup.add(length);
+
+		JMenuItem play = new JMenuItem("Play\tF2");
+		play.addActionListener(a -> playEdited());
+		popup.add(play);
+
+		popup.show(this, x, y);
+	}
+
+	private int phonemeAt(int x, int y) {
+		int width = Math.max(getWidth(), 1);
+		List<List<ProsodyPhoneme>> rows = layout(width);
+		int rowIndex = y / ROW_HEIGHT;
+		if (rowIndex < 0 || rowIndex >= rows.size())
+			return -1;
+		int position = 0;
+		for (ProsodyPhoneme phoneme : rows.get(rowIndex)) {
+			position += phonemeWidth(phoneme);
+			if (x < position) {
+				int global = phonemes.indexOf(phoneme);
+				if (global >= 0)
+					return global;
+			}
+		}
+		return -1;
 	}
 
 	public ProsodyGraph(List<ProsodyPhoneme> phonemes) {
@@ -76,6 +296,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 	public void setPhonemes(List<ProsodyPhoneme> phonemes) {
 		this.phonemes = (phonemes == null) ? new ArrayList<ProsodyPhoneme>()
 				: new ArrayList<ProsodyPhoneme>(phonemes);
+		selectedIndex = -1;
 		revalidate();
 		repaint();
 	}
@@ -162,6 +383,13 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 
 		for (ProsodyPhoneme phoneme : row) {
 			int phonemeWidth = phonemeWidth(phoneme);
+			int globalIndex = phonemes.indexOf(phoneme);
+			if (globalIndex >= 0 && globalIndex == selectedIndex) {
+				g2.setColor(SELECTED);
+				g2.setStroke(new BasicStroke(1.5f));
+				g2.drawRect(x + 1, top + 2, Math.max(1, phonemeWidth - 2),
+						Math.max(1, ROW_HEIGHT - 4));
+			}
 
 			if (phoneme.isWordStart()) {
 				g2.setColor(WORD_BOUNDARY);

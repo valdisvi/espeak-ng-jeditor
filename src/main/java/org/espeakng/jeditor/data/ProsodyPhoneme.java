@@ -14,12 +14,22 @@ public class ProsodyPhoneme implements Serializable {
 	/** eSpeak uses 0 for unstressed and 4 for primary stress. */
 	public static final int STRESS_NONE = 0;
 
+	/** Pitch envelope shapes offered by the Prosody context menu. */
+	public static final String[] ENVELOPE_NAMES = { "fall", "rise", "fall-rise",
+			"fall-rise 2", "rise-fall", "fall-rise 3", "fall-rise 4", "fall 2",
+			"rise 2", "rise-fall-rise" };
+
 	private String name;
 	private int duration;
+	private int originalDuration;
+	private int lengthMod = 100;
 	private Map<Integer, Integer> frequencies;
+	private Map<Integer, Integer> originalFrequencies;
 	private int type = TYPE_UNKNOWN;
 	private int stress = STRESS_NONE;
 	private boolean wordStart;
+	private int env = 0;
+	private int amplitude = 20;
 	
 	/**
 	 * @param name
@@ -50,7 +60,9 @@ public class ProsodyPhoneme implements Serializable {
 			boolean wordStart) {
 		this.name = name;
 		this.duration = duration;
-		this.frequencies = frequencies;
+		this.originalDuration = duration;
+		this.frequencies = frequencies == null ? new HashMap<Integer, Integer>() : frequencies;
+		this.originalFrequencies = new java.util.TreeMap<Integer, Integer>(this.frequencies);
 		this.type = type;
 		this.stress = stress;
 		this.wordStart = wordStart;
@@ -103,6 +115,118 @@ public class ProsodyPhoneme implements Serializable {
 
 	public void setWordStart(boolean wordStart) {
 		this.wordStart = wordStart;
+	}
+
+	public int getOriginalDuration() {
+		return originalDuration;
+	}
+
+	public int getLengthMod() {
+		return lengthMod;
+	}
+
+	/**
+	 * Changes the length modifier (percent of the original phoneme length),
+	 * updating {@link #getDuration()} accordingly.
+	 */
+	public void setLengthMod(int lengthMod) {
+		if (lengthMod < 1)
+			lengthMod = 1;
+		if (lengthMod > 500)
+			lengthMod = 500;
+		this.lengthMod = lengthMod;
+		this.duration = (int) Math.round(originalDuration * lengthMod / 100.0);
+	}
+
+	public int getEnv() {
+		return env;
+	}
+
+	public void setEnv(int env) {
+		if (env < 0)
+			env = 0;
+		if (env >= ENVELOPE_NAMES.length)
+			env = ENVELOPE_NAMES.length - 1;
+		this.env = env;
+	}
+
+	public String getEnvName() {
+		return ENVELOPE_NAMES[env];
+	}
+
+	public int getAmplitude() {
+		return amplitude;
+	}
+
+	public void setAmplitude(int amplitude) {
+		if (amplitude < 0)
+			amplitude = 0;
+		if (amplitude > 40)
+			amplitude = 40;
+		this.amplitude = amplitude;
+	}
+
+	public Map<Integer, Integer> getOriginalFrequencies() {
+		return originalFrequencies;
+	}
+
+	/** Shifts the pitch contour up or down by a percentage (Up/Down keys). */
+	public void shiftPitch(double percent) {
+		if (frequencies == null)
+			return;
+		double factor = 1.0 + percent / 100.0;
+		for (Map.Entry<Integer, Integer> entry : frequencies.entrySet()) {
+			int value = entry.getValue() == null ? 0 : entry.getValue();
+			entry.setValue((int) Math.round(value * factor));
+		}
+	}
+
+	/**
+	 * Widens or narrows the pitch contour around its average (Ctrl+Up/Down).
+	 */
+	public void changePitchRange(double percent) {
+		if (frequencies == null || frequencies.isEmpty())
+			return;
+		double average = 0.0;
+		for (Integer value : frequencies.values())
+			average += value == null ? 0 : value;
+		average /= frequencies.size();
+		double factor = 1.0 + percent / 100.0;
+		for (Map.Entry<Integer, Integer> entry : frequencies.entrySet()) {
+			int value = entry.getValue() == null ? 0 : entry.getValue();
+			double updated = average + (value - average) * factor;
+			entry.setValue((int) Math.round(updated));
+		}
+	}
+
+	/** Average pitch of the current contour, or 0 when unvoiced. */
+	public double getAveragePitch() {
+		if (frequencies == null || frequencies.isEmpty())
+			return 0.0;
+		double sum = 0.0;
+		int count = 0;
+		for (Integer value : frequencies.values()) {
+			if (value != null && value > 0) {
+				sum += value;
+				count++;
+			}
+		}
+		return count == 0 ? 0.0 : sum / count;
+	}
+
+	/** Average pitch of the original contour, or 0 when unvoiced. */
+	public double getOriginalAveragePitch() {
+		if (originalFrequencies == null || originalFrequencies.isEmpty())
+			return 0.0;
+		double sum = 0.0;
+		int count = 0;
+		for (Integer value : originalFrequencies.values()) {
+			if (value != null && value > 0) {
+				sum += value;
+				count++;
+			}
+		}
+		return count == 0 ? 0.0 : sum / count;
 	}
 
 }

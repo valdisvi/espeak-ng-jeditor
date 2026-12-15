@@ -6,6 +6,7 @@ import java.util.ArrayList;
 
 import org.espeakng.jeditor.jni.ESpeakService;
 import org.espeakng.jeditor.jni.Peak_t;
+import org.espeakng.jeditor.jni.PitchEnvelope;
 import org.espeakng.jeditor.jni.SpectFrame;
 import org.espeakng.jeditor.jni.SpectSeq;
 /**
@@ -25,6 +26,8 @@ public class Phoneme{
 	private ArrayList<Frame> frameList;
 	private Graph graph;
 	public String path;
+	/** Pitch envelope of this sequence, editable in the Spect tab. */
+	public PitchEnvelope pitchEnvelope;
 
 
 	/**
@@ -55,7 +58,11 @@ public class Phoneme{
 		}
 		if (!file.exists())
 			assert false : "From Phoneme class. File doesn't exist.";
-		
+
+		// LoadSpectSeq() does not initialise the pitch envelope, so derive it
+		// from the frame pitch values like espeakedit's MakePitchenv().
+		resetPitchEnvelopeFromSpectrum();
+
 		graph = new Graph(file.getName(), frameList, this);
 
 	}
@@ -133,6 +140,7 @@ public class Phoneme{
 		name_length = name.length();
 
 		synchroniseFrames();
+		syncPitchEnvelope();
 	}
 
 	/**
@@ -141,6 +149,89 @@ public class Phoneme{
 	 */
 	public void prepareForPlayback() {
 		synchroniseFrames();
+		syncPitchEnvelope();
+	}
+
+	/**
+	 * Recomputes the pitch envelope from the current frame pitch values,
+	 * mirroring {@code SpectSeq::MakePitchenv()} called when a file is opened.
+	 */
+	public void resetPitchEnvelopeFromSpectrum() {
+		if (pitchEnvelope == null)
+			pitchEnvelope = new PitchEnvelope();
+		PitchEnvelopeSupport.makePitchenv(frameList, pitchEnvelope);
+		syncPitchEnvelope();
+	}
+
+	/** Assigns the envelope that playback and saving should use. */
+	public void setPitchEnvelope(PitchEnvelope envelope) {
+		if (envelope == null)
+			return;
+		pitchEnvelope = envelope;
+		syncPitchEnvelope();
+	}
+
+	public PitchEnvelope getPitchEnvelope() {
+		if (pitchEnvelope == null)
+			resetPitchEnvelopeFromSpectrum();
+		return pitchEnvelope;
+	}
+
+	private void syncPitchEnvelope() {
+		if (pitchEnvelope == null)
+			return;
+		spect.pitchenv = pitchEnvelope;
+		spect.pitch1 = pitchEnvelope.pitch1;
+		spect.pitch2 = pitchEnvelope.pitch2;
+	}
+
+	/**
+	 * Builds a SpectSeq containing only the frames marked as selected, as used
+	 * by File -> Save Selection. The sequence name and vertical scale are kept.
+	 */
+	public SpectSeq buildSelectionSpectSeq() {
+		if (frameList == null)
+			return null;
+		synchroniseFrames();
+		syncPitchEnvelope();
+
+		int count = 0;
+		for (Frame frame : frameList) {
+			if (frame != null && frame.selected)
+				count++;
+		}
+
+		SpectSeq selection = new SpectSeq();
+		selection.numframes = count;
+		selection.amplitude = spect.amplitude;
+		selection.spare = spect.spare;
+		selection.name = spect.name;
+		selection.pitch1 = spect.pitch1;
+		selection.pitch2 = spect.pitch2;
+		selection.duration = spect.duration;
+		selection.grid = spect.grid;
+		selection.bass_reduction = spect.bass_reduction;
+		selection.max_x = spect.max_x;
+		selection.max_y = spect.max_y;
+		selection.file_format = 2;
+		selection.pitchenv = pitchEnvelope;
+		selection.frames = new SpectFrame[count];
+
+		int index = 0;
+		for (int i = 0; i < frameList.size(); i++) {
+			Frame frame = frameList.get(i);
+			if (frame == null || !frame.selected)
+				continue;
+			if (spect.frames != null && i < spect.frames.length && spect.frames[i] != null)
+				selection.frames[index++] = spect.frames[i];
+			else {
+				SpectFrame mirror = new SpectFrame();
+				syncFrame(frame, mirror);
+				selection.frames[index++] = mirror;
+			}
+		}
+		selection.numframes = index;
+		return selection;
 	}
 
 	/**

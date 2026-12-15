@@ -29,7 +29,9 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
 import javax.swing.border.Border;
 
+import org.apache.log4j.Logger;
 import org.espeakng.jeditor.gui.EspeakNg;
+import org.espeakng.jeditor.gui.EventHandlers;
 import org.espeakng.jeditor.gui.MainWindow;
 import org.espeakng.jeditor.gui.SpectrumGraph;
 import org.espeakng.jeditor.jni.ESpeakService;
@@ -76,6 +78,8 @@ This is the class which responds for graphical displaying of opened phoneme.
  */          
 
 public class Graph {
+
+	private static final Logger logger = Logger.getLogger(Graph.class);
 
 	static int harm_sqrt_n = 0;
 
@@ -820,6 +824,21 @@ public class Graph {
 	}
 
 	/**
+	 * Selects and loads the frame at {@code index}. Used by the pitch envelope
+	 * editor when the user clicks a point in the sequence.
+	 */
+	public void selectFrame(int index) {
+		if (mapPanels.isEmpty())
+			return;
+		if (index < 0)
+			index = 0;
+		if (index >= mapPanels.size())
+			index = mapPanels.size() - 1;
+		loadFrameAt(index);
+		repaintAllFrames();
+	}
+
+	/**
 	 * Synthesises and plays just the selected keyframe, following
 	 * {@code SpectFrame::MakeWaveF(0, ...)} (F1). The frame is wrapped in a
 	 * one-frame sequence so the existing native synthesiser can play it.
@@ -925,8 +944,17 @@ public class Graph {
 		popup.add(interpolate);
 
 		JMenuItem klatt = new JMenuItem("Convert sequence to Klatt format\tCTRL+K");
-		klatt.setEnabled(false);
+		klatt.addActionListener(a -> {
+			// The reference editor's SetKlattDefaults() action is commented
+			// out, so this shortcut is intentionally a no-op.
+		});
 		popup.add(klatt);
+
+		JMenuItem constructVowel = new JMenuItem("Construct Vowel\tCTRL+O");
+		constructVowel.addActionListener(a -> {
+			// ConstructVowel() is incomplete in the reference editor.
+		});
+		popup.add(constructVowel);
 
 		JMenuItem marker = new JMenuItem("Marker (toggle)\tCTRL+M");
 		marker.addActionListener(a -> {
@@ -964,8 +992,8 @@ public class Graph {
 		popup.add(markers);
 
 		JMenuItem applyVoice = new JMenuItem(
-				"Apply the formant adjustments from a voice file");
-		applyVoice.setEnabled(false);
+				"Apply the formant adjustments from a voice file\tF10");
+		applyVoice.addActionListener(a -> applyVoiceAdjustments(panel));
 		popup.add(applyVoice);
 
 		popup.addSeparator();
@@ -978,7 +1006,58 @@ public class Graph {
 		playAll.addActionListener(a -> playCurrentPhoneme());
 		popup.add(playAll);
 
+		JMenuItem playSpectrum = new JMenuItem("Play Selected Spectrum\tF3");
+		playSpectrum.addActionListener(a -> playSelectedSpectrum(panel));
+		popup.add(playSpectrum);
+
 		popup.show(panel, x, y);
+	}
+
+	/**
+	 * Plays the stored harmonic spectrum of the frame (F3), mirroring
+	 * {@code SpectFrame::MakeWaveF(1, ...)}.
+	 */
+	private void playSelectedSpectrum(JPanel panel) {
+		Frame frame = mapPanels.get(panel);
+		if (frame == null)
+			return;
+		int duration = 0;
+		if (phoneme != null && phoneme.spect != null)
+			duration = phoneme.spect.duration;
+		final byte[] wav = SpectrumSynthesizer.synthesizeSpectrumFrame(frame,
+				duration);
+		if (wav == null) {
+			JOptionPane.showMessageDialog(panel,
+					"No spectrum data in this frame");
+			return;
+		}
+		Thread playback = new Thread(() -> ESpeakService.playWav(wav),
+				"spectrum-playback");
+		playback.setDaemon(true);
+		playback.start();
+	}
+
+	/**
+	 * Applies the formant adjustments of the voice file selected in
+	 * Options -&gt; Set paths to the current frame (F10).
+	 */
+	private void applyVoiceAdjustments(JPanel panel) {
+		Frame frame = mapPanels.get(panel);
+		if (frame == null)
+			return;
+		File voiceFile = EventHandlers.getFolders().get(Command.VOICE_FILE);
+		if (voiceFile == null || !voiceFile.isFile()) {
+			logger.warn("Voice file to modify formant peaks is not set");
+			return;
+		}
+		try {
+			VoiceAdjustment adjustment = VoiceAdjustment.load(voiceFile);
+			adjustment.apply(frame);
+			loadFrame(panel);
+			repaintAllFrames();
+		} catch (java.io.IOException e) {
+			logger.warn("Can't read voice: " + voiceFile.getAbsolutePath(), e);
+		}
 	}
 
 	KeyListener keyListener = new KeyListener() {
@@ -1166,6 +1245,14 @@ public class Graph {
 			}
 			case KeyEvent.VK_F2: { // replay the phoneme represented by this keyframe sequence
 				playCurrentPhoneme();
+				break;
+			}
+			case KeyEvent.VK_F3: { // play the stored spectrum of this frame
+				playSelectedSpectrum(curr);
+				break;
+			}
+			case KeyEvent.VK_F10: { // apply formant adjustments from voice file
+				applyVoiceAdjustments(curr);
 				break;
 			}
 			case KeyEvent.VK_PAGE_UP: { // previous frame
@@ -1387,6 +1474,12 @@ public class Graph {
 						if (temp != null)
 							PhonemeSave.saveToDirectory(temp, new File(temp.path));
 					}
+					break;
+				}
+				case KeyEvent.VK_K: { // CTRL-K: SetKlattDefaults is a no-op in the reference
+					break;
+				}
+				case KeyEvent.VK_O: { // CTRL-O: ConstructVowel is a no-op in the reference
 					break;
 				}
 				}

@@ -70,6 +70,57 @@ public class PhonemeSave {
 	}
 
 	/**
+	 * Saves only the selected frames of a phoneme to {@code file}, matching
+	 * espeakedit's File -&gt; Save Selection. The original phoneme path and
+	 * name are not changed.
+	 *
+	 * @param phoneme phoneme whose selected frames are saved
+	 * @param file    target file
+	 * @return 0 on success, non-zero on failure
+	 */
+	public static int saveSelection(Phoneme phoneme, File file) {
+		if (phoneme == null || file == null) {
+			logger.warn("Cannot save selection: phoneme or file is null");
+			return -1;
+		}
+
+		SpectSeq selection = phoneme.buildSelectionSpectSeq();
+		if (selection == null) {
+			logger.warn("Cannot save selection: no frames available");
+			return -1;
+		}
+
+		int status = ESpeakService.nativeSaveSpectSeqSelection(selection,
+				file.getAbsolutePath());
+		if (status != 0) {
+			logger.warn("Failed to save selection to " + file.getAbsolutePath()
+					+ " (status " + status + ")");
+		}
+		return status;
+	}
+
+	/**
+	 * Writes the sequence pitch envelope as a C initializer block, matching
+	 * File -&gt; Save Pitch Envelope in espeakedit.
+	 *
+	 * @param phoneme phoneme whose pitch envelope is saved
+	 * @param file    target file
+	 * @return true on success
+	 */
+	public static boolean savePitchEnvelope(Phoneme phoneme, File file) {
+		if (phoneme == null || file == null)
+			return false;
+		try {
+			PitchEnvelopeSupport.save(phoneme.getPitchEnvelope(), file);
+			return true;
+		} catch (java.io.IOException e) {
+			logger.warn("Failed to write pitch envelope to "
+					+ file.getAbsolutePath(), e);
+			return false;
+		}
+	}
+
+	/**
 	 * Main method for testing purposes.
 	 */
 	public static void main(String[] args) {

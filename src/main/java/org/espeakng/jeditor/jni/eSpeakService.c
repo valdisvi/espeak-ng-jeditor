@@ -735,9 +735,8 @@ static unsigned char *make_wav_file_pcm(const short *samples, size_t count,
  * espeak-ng API (espeakPHONEMES) and returns a complete in-memory WAV file.
  * No external processes are started.
  */
-JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizePhonemes(
-		JNIEnv *env, jclass clazz, jstring jPhonemes, jstring jLanguage,
-		jstring jDataPath)
+static jbyteArray synthesize_phonemes_impl(JNIEnv *env, jstring jPhonemes,
+		jstring jLanguage, jstring jDataPath, int rate, int pitch, int range)
 {
 	const char *phonemes = NULL;
 	const char *language = NULL;
@@ -748,8 +747,9 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 	size_t wav_length = 0;
 	int sample_rate;
 	jbyteArray result = NULL;
-
-	(void) clazz;
+	int saved_rate = -1;
+	int saved_pitch = -1;
+	int saved_range = -1;
 
 	if (jPhonemes == NULL)
 		return NULL;
@@ -787,11 +787,31 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 	if ((language != NULL) && (language[0] != '\0'))
 		espeak_SetVoiceByName(language);
 
+	if (rate > 0) {
+		saved_rate = espeak_GetParameter(espeakRATE, 1);
+		espeak_SetParameter(espeakRATE, rate, 0);
+	}
+	if (pitch >= 0) {
+		saved_pitch = espeak_GetParameter(espeakPITCH, 1);
+		espeak_SetParameter(espeakPITCH, pitch, 0);
+	}
+	if (range >= 0) {
+		saved_range = espeak_GetParameter(espeakRANGE, 1);
+		espeak_SetParameter(espeakRANGE, range, 0);
+	}
+
 	active_wav_buffer = &samples;
 	if (espeak_Synth(text, strlen(text) + 1, 0, POS_CHARACTER, 0,
 			espeakPHONEMES | espeakCHARS_UTF8, NULL, NULL) == EE_OK)
 		espeak_Synchronize();
 	active_wav_buffer = NULL;
+
+	if (saved_rate >= 0)
+		espeak_SetParameter(espeakRATE, saved_rate, 0);
+	if (saved_pitch >= 0)
+		espeak_SetParameter(espeakPITCH, saved_pitch, 0);
+	if (saved_range >= 0)
+		espeak_SetParameter(espeakRANGE, saved_range, 0);
 
 	if (samples.length > 0) {
 		wav = make_wav_file(&samples, sample_rate, &wav_length);
@@ -817,6 +837,33 @@ cleanup:
 }
 
 /*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizePhonemes
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizePhonemes(
+		JNIEnv *env, jclass clazz, jstring jPhonemes, jstring jLanguage,
+		jstring jDataPath)
+{
+	(void) clazz;
+	return synthesize_phonemes_impl(env, jPhonemes, jLanguage, jDataPath, 0, -1, -1);
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizePhonemeOptions
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;III)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizePhonemeOptions(
+		JNIEnv *env, jclass clazz, jstring jPhonemes, jstring jLanguage,
+		jstring jDataPath, jint rate, jint pitch, jint range)
+{
+	(void) clazz;
+	return synthesize_phonemes_impl(env, jPhonemes, jLanguage, jDataPath,
+			(int) rate, (int) pitch, (int) range);
+}
+
+/*
  * ---------------------------------------------------------------------------
  * Saving spectral (phoneme) files.
  *
@@ -834,6 +881,7 @@ typedef struct {
 	jfieldID frames;
 	jfieldID duration;
 	jfieldID pitchenv;
+	jfieldID max_y;
 } spect_fields_t;
 
 typedef struct {
@@ -948,6 +996,7 @@ static int load_spect_fields(JNIEnv *env, jclass clazz, spect_fields_t *fields)
 	fields->duration = (*env)->GetFieldID(env, clazz, "duration", "I");
 	fields->pitchenv = (*env)->GetFieldID(env, clazz, "pitchenv",
 			"Lorg/espeakng/jeditor/jni/PitchEnvelope;");
+	fields->max_y = (*env)->GetFieldID(env, clazz, "max_y", "S");
 	return (fields->numframes && fields->amplitude && fields->name
 			&& fields->frames) ? 0 : -1;
 }
@@ -1040,16 +1089,14 @@ static void save_write_peak(JNIEnv *env, FILE *stream, jobject peak,
 }
 
 /*
- * Class:     org_espeakng_jeditor_jni_ESpeakService
- * Method:    nativeSaveSpectSeq
- * Signature: (Lorg/espeakng/jeditor/jni/SpectSeq;Ljava/lang/String;)I
- *
- * Saves the given SpectSeq in the espeak-ng spectral file format. Files are
- * written as "format 2" (SPECTSQ2, including Klatt data) like espeakedit does.
- * Returns 0 on success, non-zero on failure.
+ * Shared implementation of nativeSaveSpectSeq() and
+ * nativeSaveSpectSeqSelection(). Saves the given SpectSeq in the espeak-ng
+ * spectral file format as "format 2" (SPECTSQ2, including Klatt data) like
+ * espeakedit does. When write_max_y is non-zero the sequence max_y value is
+ * written to the header (used by Save Selection).
  */
-JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpectSeq(
-		JNIEnv *env, jclass clazz, jobject jSpect, jstring jFileName)
+static jint save_spectseq_impl(JNIEnv *env, jobject jSpect, jstring jFileName,
+		int write_max_y)
 {
 	int status = -1;
 	FILE *stream = NULL;
@@ -1068,8 +1115,6 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpe
 	peak_fields_t peakFields;
 	int frameCount = 0;
 	int i;
-
-	(void) clazz;
 
 	if ((jSpect == NULL) || (jFileName == NULL))
 		return -1;
@@ -1142,7 +1187,11 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpe
 	save_write_u16le(stream, (unsigned int) frameCount);
 	save_write_u16le(stream, (unsigned short) (*env)->GetShortField(env, jSpect,
 			spectFields.amplitude));
-	save_write_u16le(stream, 0); /* max_y */
+	save_write_u16le(stream,
+			write_max_y && (spectFields.max_y != NULL)
+					? (unsigned short) (*env)->GetShortField(env, jSpect,
+							spectFields.max_y)
+					: 0); /* max_y */
 	save_write_u16le(stream, 0); /* spare */
 
 	for (i = 0; i < frameCount; i++) {
@@ -1292,6 +1341,96 @@ done:
 	if (path != NULL)
 		(*env)->ReleaseStringUTFChars(env, jFileName, path);
 	return status;
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSaveSpectSeq
+ * Signature: (Lorg/espeakng/jeditor/jni/SpectSeq;Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpectSeq(
+		JNIEnv *env, jclass clazz, jobject jSpect, jstring jFileName)
+{
+	(void) clazz;
+	return save_spectseq_impl(env, jSpect, jFileName, 0);
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSaveSpectSeqSelection
+ * Signature: (Lorg/espeakng/jeditor/jni/SpectSeq;Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpectSeqSelection(
+		JNIEnv *env, jclass clazz, jobject jSpect, jstring jFileName)
+{
+	(void) clazz;
+	return save_spectseq_impl(env, jSpect, jFileName, 1);
+}
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeListVoices
+ * Signature: (Ljava/lang/String;)[Ljava/lang/String;
+ *
+ * Returns the identifiers of the voices reported by espeak_ListVoices().
+ */
+JNIEXPORT jobjectArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeListVoices(
+		JNIEnv *env, jclass clazz, jstring jDataPath)
+{
+	const char *data_path = NULL;
+	const espeak_VOICE **voices;
+	const espeak_VOICE *voice;
+	jclass stringClass;
+	jobjectArray result = NULL;
+	int count = 0;
+	int index = 0;
+	int i;
+
+	(void) clazz;
+
+	if (jDataPath != NULL)
+		data_path = (*env)->GetStringUTFChars(env, jDataPath, NULL);
+
+	if (ensure_engine(data_path) <= 0)
+		goto cleanup;
+
+	voices = espeak_ListVoices(NULL);
+	if (voices != NULL) {
+		for (i = 0; voices[i] != NULL; i++) {
+			if (voices[i]->identifier != NULL && voices[i]->identifier[0] != '\0')
+				count++;
+		}
+	}
+
+	stringClass = (*env)->FindClass(env, "java/lang/String");
+	if (stringClass == NULL)
+		goto cleanup;
+
+	result = (*env)->NewObjectArray(env, count, stringClass, NULL);
+	if (result == NULL)
+		goto cleanup;
+
+	if (voices != NULL) {
+		for (i = 0; voices[i] != NULL && index < count; i++) {
+			jstring identifier;
+			voice = voices[i];
+			if (voice->identifier == NULL || voice->identifier[0] == '\0')
+				continue;
+			identifier = (*env)->NewStringUTF(env, voice->identifier);
+			if (identifier == NULL)
+				continue;
+			(*env)->SetObjectArrayElement(env, result, index++, identifier);
+			(*env)->DeleteLocalRef(env, identifier);
+		}
+	}
+
+cleanup:
+	if (data_path != NULL)
+		(*env)->ReleaseStringUTFChars(env, jDataPath, data_path);
+	if (result == NULL)
+		result = (*env)->NewObjectArray(env, 0,
+				(*env)->FindClass(env, "java/lang/String"), NULL);
+	return result;
 }
 
 /*

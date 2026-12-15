@@ -28,15 +28,18 @@ import javax.swing.event.ChangeListener;
 
 import org.apache.log4j.Logger;
 import org.espeakng.jeditor.data.Command;
+import org.espeakng.jeditor.data.CompiledVowels;
+import org.espeakng.jeditor.data.DictionaryTools;
 import org.espeakng.jeditor.data.Graph;
+import org.espeakng.jeditor.data.LexiconProcessor;
 import org.espeakng.jeditor.data.Phoneme;
 import org.espeakng.jeditor.data.PhonemeLoad;
 import org.espeakng.jeditor.data.PhonemeSave;
-import org.espeakng.jeditor.data.Vowel;
-import org.espeakng.jeditor.data.VowelChart;
-
 import org.espeakng.jeditor.data.ProsodyGraph;
 import org.espeakng.jeditor.data.ProsodyPhoneme;
+import org.espeakng.jeditor.data.ProsodyPlayback;
+import org.espeakng.jeditor.data.Vowel;
+import org.espeakng.jeditor.data.VowelChart;
 import org.espeakng.jeditor.jni.ESpeakService;
 import org.espeakng.jeditor.utils.Utilities;
 
@@ -72,10 +75,10 @@ public class EventHandlers {
 	public EventHandlers(MainWindow mainW) {
 		this.mainW = mainW;
 		espeakNg = new EspeakNg(mainW, dataPath);
-		
-		setFolders();
-		
+
 		prefs = Preferences.userRoot().node(getClass().getName());
+		setFolders();
+
 		fileChooser = new JFileChooser(prefs.get("a", new File(".").getAbsolutePath()));
 	}
 
@@ -83,8 +86,12 @@ public class EventHandlers {
 		public void stateChanged(ChangeEvent e) {
 			setVisibleMenuItemsFile(mainW);
 			java.awt.Component selected = MainWindow.tabbedPaneGraphs.getSelectedComponent();
-			if (selected instanceof JScrollPane)
+			Phoneme selectedPhoneme = null;
+			if (selected instanceof JScrollPane) {
 				PhonemeLoad.getPhoneme((JScrollPane) selected);
+				selectedPhoneme = PhonemeLoad.getSelectedPhoneme((JScrollPane) selected);
+			}
+			mainW.setPitchEnvelopePhoneme(selectedPhoneme);
 			JTabbedPane sourceTabbedPane = (JTabbedPane) e.getSource();
 			int selectedIndex = sourceTabbedPane.getSelectedIndex();
 			
@@ -109,9 +116,50 @@ public class EventHandlers {
 
 
 	private void setFolders() {
-		folders.put(Command.PH_FILE, new File("../espeak-ng/phsource/phonemes"));
-		folders.put(Command.PHONEME_SOURCE, new File("../espeak-ng/phsource"));
-		folders.put(Command.DICT_SOURCE, new File("../espeak-ng/dictsource"));
+		putFolder(Command.PH_FILE, new File("../espeak-ng/phsource/phonemes"));
+		putFolder(Command.PHONEME_SOURCE, new File("../espeak-ng/phsource"));
+		putFolder(Command.DICT_SOURCE, new File("../espeak-ng/dictsource"));
+		putFolder(Command.WAV_FILE, new File("../espeak-ng/espeak-ng-data"));
+		putFolder(Command.VOICE_FILE, new File("../espeak-ng"));
+	}
+
+	private String folderKey(Command key) {
+		return "folder." + key.name();
+	}
+
+	private void putFolder(Command key, File defaultFile) {
+		File chosen = defaultFile;
+		String stored = prefs.get(folderKey(key), null);
+		if (stored == null || stored.isEmpty())
+			stored = prefs.get(key.name(), null);
+		if (stored != null && !stored.isEmpty()) {
+			File candidate = new File(stored);
+			if (candidate.exists() && isSuitableFolder(key, candidate)) {
+				chosen = candidate;
+			}
+		}
+		folders.put(key, chosen);
+	}
+
+	/**
+	 * Basic validation for persisted paths. It keeps ad-hoc selections from a
+	 * stale preference from pointing e.g. a source directory at the espeak-ng
+	 * root directory.
+	 */
+	private boolean isSuitableFolder(Command key, File candidate) {
+		switch (key) {
+		case PH_FILE:
+		case WAV_FILE:
+		case VOICE_FILE:
+			return candidate.isFile();
+		case PHONEME_SOURCE:
+		case DICT_SOURCE:
+			if (!candidate.isDirectory())
+				return false;
+			return !candidate.getAbsoluteFile().equals(new File(dataPath).getAbsoluteFile());
+		default:
+			return true;
+		}
 	}
 	
 	ActionListener event = new ActionListener() {
@@ -320,6 +368,28 @@ public class EventHandlers {
 		}
 	};
 
+	ActionListener saveSelectionTab = (ActionEvent arg0) -> {
+		Phoneme temp = getSelectedPhoneme();
+		if (temp == null) {
+			logger.debug("Save Selection skipped: the selected tab is not a phoneme");
+			return;
+		}
+		if (fileChooser.showSaveDialog(mainW) == JFileChooser.APPROVE_OPTION) {
+			PhonemeSave.saveSelection(temp, fileChooser.getSelectedFile());
+		}
+	};
+
+	ActionListener savePitchEnvelopeTab = (ActionEvent arg0) -> {
+		Phoneme temp = getSelectedPhoneme();
+		if (temp == null) {
+			logger.debug("Save Pitch Envelope skipped: the selected tab is not a phoneme");
+			return;
+		}
+		if (fileChooser.showSaveDialog(mainW) == JFileChooser.APPROVE_OPTION) {
+			PhonemeSave.savePitchEnvelope(temp, fileChooser.getSelectedFile());
+		}
+	};
+
 	/**
 	 * Returns the phoneme displayed by the selected tab, or {@code null} if the
 	 * selected tab is not a phoneme (for example a vowel chart or the prosody
@@ -338,6 +408,8 @@ public class EventHandlers {
 		
 		mainW.menuItemSave.setVisible(false);
 		mainW.menuItemSaveAs.setVisible(false);
+		mainW.menuItemSaveSelection.setVisible(false);
+		mainW.menuItemSavePitchEnvelope.setVisible(false);
 		mainW.menuItemClose.setVisible(false);
 		mainW.menuItemCloseAll.setVisible(false);
 	};
@@ -418,7 +490,16 @@ public class EventHandlers {
 	}
 
 	private void showProsodyTab(List<ProsodyPhoneme> prosodyPhonemes) {
-		ProsodyGraph graph = new ProsodyGraph(prosodyPhonemes);
+		final ProsodyGraph graph = new ProsodyGraph(prosodyPhonemes);
+		graph.setPlaybackHandler(phonemes -> {
+			final String voice = espeakNg.getVoiceFromSelection();
+			Thread thread = new Thread(
+					() -> ProsodyPlayback.playEdited(phonemes, voice, dataPath),
+					"prosody-playback");
+			thread.setDaemon(true);
+			thread.start();
+		});
+		graph.setStatusListener(text -> graph.setToolTipText(text));
 		JScrollPane pane = new JScrollPane(graph, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
 				JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
 		pane.setBorder(null);
@@ -593,6 +674,8 @@ public class EventHandlers {
 			File temp = usingFileChooser();
 			if (temp != null) {
 				folders.put(key, temp);
+				prefs.put(folderKey(key), temp.getAbsolutePath());
+				prefs.put(key.name(), temp.getAbsolutePath());
 			}
 		}
 		
@@ -666,6 +749,127 @@ public class EventHandlers {
 			ESpeakService.compilePhonemeData(folders.get(Command.PHONEME_SOURCE).getAbsolutePath(), 22050, dataPath);
 		}
 	};
+
+	ActionListener compileSampleRate = (ActionEvent e) -> {
+		String input = JOptionPane.showInputDialog(mainW,
+				"Compile phoneme data with a specified sample rate\nSample rate (5000 - 48000)",
+				"22050");
+		if (input == null)
+			return;
+		try {
+			long rate = Long.parseLong(input.trim());
+			if (rate < 5000 || rate > 48000) {
+				JOptionPane.showMessageDialog(mainW,
+						"Sample rate must be between 5000 and 48000");
+				return;
+			}
+			ESpeakService.compilePhonemeData(
+					folders.get(Command.PHONEME_SOURCE).getAbsolutePath(),
+					rate, dataPath);
+		} catch (NumberFormatException ex) {
+			JOptionPane.showMessageDialog(mainW,
+					"Please enter a valid sample rate");
+		}
+	};
+
+	private String currentDictionaryName() {
+		String voice = espeakNg.getVoiceFromSelection();
+		if (voice == null || voice.isEmpty())
+			return "en";
+		int plus = voice.indexOf('+');
+		if (plus > 0)
+			voice = voice.substring(0, plus);
+		int slash = voice.lastIndexOf('/');
+		if (slash >= 0)
+			voice = voice.substring(slash + 1);
+		int dash = voice.indexOf('-');
+		if (dash > 0)
+			voice = voice.substring(0, dash);
+		return voice;
+	}
+
+	private String dictionaryNameFromFile(File file) {
+		String name = file.getName();
+		if (name.endsWith("_rules.txt"))
+			return name.substring(0, name.length() - "_rules.txt".length());
+		if (name.endsWith("_rules"))
+			return name.substring(0, name.length() - "_rules".length());
+		return name;
+	}
+
+	private File chooseRulesFile() {
+		File dictSource = folders.get(Command.DICT_SOURCE);
+		File existing = dictSource == null ? null
+				: DictionaryTools.findRulesFile(dictSource, currentDictionaryName());
+		if (existing != null && existing.isFile())
+			return existing;
+		if (dictSource != null)
+			fileChooser.setCurrentDirectory(dictSource);
+		if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION)
+			return fileChooser.getSelectedFile();
+		return null;
+	}
+
+	ActionListener layoutRules = (ActionEvent e) -> {
+		File rules = chooseRulesFile();
+		if (rules == null)
+			return;
+		try {
+			DictionaryTools.formatRules(rules.getParentFile(),
+					dictionaryNameFromFile(rules));
+		} catch (IOException ex) {
+			logger.warn("Failed to format rules: " + rules.getAbsolutePath(), ex);
+		}
+	};
+
+	ActionListener sortRules = (ActionEvent e) -> {
+		File rules = chooseRulesFile();
+		if (rules == null)
+			return;
+		try {
+			DictionaryTools.sortRules(rules.getParentFile(),
+					dictionaryNameFromFile(rules), new java.util.ArrayList<File>());
+		} catch (IOException ex) {
+			logger.warn("Failed to sort rules: " + rules.getAbsolutePath(), ex);
+		}
+	};
+
+	ActionListener convertToUtf8 = (ActionEvent e) -> {
+		File dictSource = folders.get(Command.DICT_SOURCE);
+		if (dictSource != null)
+			fileChooser.setCurrentDirectory(dictSource);
+		if (fileChooser.showOpenDialog(mainW) != JFileChooser.APPROVE_OPTION)
+			return;
+		File selected = fileChooser.getSelectedFile();
+		try {
+			DictionaryTools.convertToUtf8(selected, espeakNg.getVoiceFromSelection());
+		} catch (IOException ex) {
+			logger.warn("Failed to convert file: " + selected.getAbsolutePath(), ex);
+		}
+	};
+
+	private ActionListener lexiconListener(final String language) {
+		return new ActionListener() {
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				File dictSource = folders.get(Command.DICT_SOURCE);
+				if (dictSource != null)
+					fileChooser.setCurrentDirectory(dictSource);
+				if (fileChooser.showOpenDialog(mainW) != JFileChooser.APPROVE_OPTION)
+					return;
+				File selected = fileChooser.getSelectedFile();
+				try {
+					LexiconProcessor.Summary summary = LexiconProcessor.process(
+							language, selected, dictSource, dataPath);
+					logger.info(summary.message);
+					mainW.textAreaOut.setText(summary.message);
+				} catch (IOException ex) {
+					logger.warn("Failed to process lexicon: "
+							+ selected.getAbsolutePath(), ex);
+				}
+			}
+		};
+	}
 	
 	ActionListener compileMbrolaPhonemes = (ActionEvent e) -> {
 		if (e.getSource() == mainW.menuItemCompileMbrolaPhonemes) {
@@ -771,14 +975,65 @@ public class EventHandlers {
 		String lang = espeakNg.getVoiceFromSelection();
 		if (lang == null || lang.isEmpty())
 			lang = "en";
+		int plus = lang.indexOf('+');
+		if (plus > 0)
+			lang = lang.substring(0, plus);
+		int slash = lang.lastIndexOf('/');
+		if (slash >= 0)
+			lang = lang.substring(slash + 1);
+		int dash = lang.indexOf('-');
+		if (dash > 0)
+			lang = lang.substring(0, dash);
 
-		File chart = findVowelChart(lang);
+		File chart = null;
+		File phonemeSource = folders.get(Command.PHONEME_SOURCE);
+		if (phonemeSource != null) {
+			try {
+				CompiledVowels.Result result = CompiledVowels.generate(
+						new File(dataPath, "espeak-ng-data"), phonemeSource);
+				chart = result.chartFor(lang);
+				if (chart == null && !result.chartFiles.isEmpty())
+					chart = result.chartFiles.get(0);
+			} catch (IOException ex) {
+				logger.warn("Could not generate vowel charts from compiled data", ex);
+			}
+		}
+		if (chart == null || !chart.isFile())
+			chart = findVowelChart(lang);
 		if (chart == null) {
 			logger.warn("No vowel chart data found for language '" + lang + "'");
 			return;
 		}
 		VowelChart.createAndShowGui(chart.getPath(), mainW);
 	};
+
+	/**
+	 * Populates the Voice -&gt; Select Voice submenu with the voices reported
+	 * by eSpeak NG, keeping the pre-existing radio items used by the UI and
+	 * tests.
+	 */
+	private void populateVoiceMenu() {
+		String[] voices = ESpeakService.nativeListVoices(dataPath);
+		if (voices == null)
+			return;
+		java.util.Set<String> known = new java.util.HashSet<>();
+		known.add("en");
+		known.add("lv");
+		known.add("pl");
+		known.add("ko");
+		known.add("ja");
+		known.add("es");
+		known.add("ta");
+		for (String id : voices) {
+			if (id == null || id.isEmpty() || !known.add(id))
+				continue;
+			JRadioButtonMenuItem item = new JRadioButtonMenuItem(id);
+			item.setName(id + "Voice");
+			item.putClientProperty("voiceId", id);
+			mainW.menuSelectVoice.add(item);
+			mainW.groupOfVoices.add(item);
+		}
+	}
 
 	/**
 	 * This method is called for to add created listeners to GUI elements
@@ -794,6 +1049,8 @@ public class EventHandlers {
 		mainW.menuItemExportGraph.addActionListener(event);
 		mainW.menuItemSave.addActionListener(saveTab);
 		mainW.menuItemSaveAs.addActionListener(saveAsTab);
+		mainW.menuItemSaveSelection.addActionListener(saveSelectionTab);
+		mainW.menuItemSavePitchEnvelope.addActionListener(savePitchEnvelopeTab);
 		mainW.menuItemClose.addActionListener(closeTab);
 		mainW.menuItemCloseAll.addActionListener(closeAllTab);
 		mainW.menuItemQuit.addActionListener(event);
@@ -809,6 +1066,8 @@ public class EventHandlers {
 		mainW.menuItemStop.addActionListener(stopFile);
 
 		// Voice
+		populateVoiceMenu();
+		mainW.menuItemSelectVoice.addActionListener(selectVoice);
 		mainW.menuItemSelectVoiceVariant.addActionListener(selectVoiceVariant);
 
 		// Options
@@ -841,15 +1100,23 @@ public class EventHandlers {
 
 		mainW.menuItemFromDirectoryVowelFiles.addActionListener(exportDirectoryVowelFiles);
 		mainW.menuItemFromCompiledPhoneme.addActionListener(switchLang);
+		mainW.menuItemConvertToUtf8.addActionListener(convertToUtf8);
 		mainW.menuItemCountWordOccurrences.addActionListener(countWordOccurance);
+		mainW.menuItemPLBulgarian.addActionListener(lexiconListener("bg"));
+		mainW.menuItemPLGerman.addActionListener(lexiconListener("de"));
+		mainW.menuItemPLItalian.addActionListener(lexiconListener("it"));
+		mainW.menuItemPLRussian.addActionListener(lexiconListener("ru"));
 
 		// Compile
 
 		mainW.menuItemCompileDictionary.addActionListener(new CompileListener("compile"));
 		mainW.menuItemCompileDictionarydebug.addActionListener(new CompileListener("compile-debug"));
 		mainW.menuItemCompilePhonemeData.addActionListener(compilePhonemeData);
+		mainW.menuItemCompileSampleRate.addActionListener(compileSampleRate);
 		mainW.menuItemCompileMbrolaPhonemes.addActionListener(compileMbrolaPhonemes);
 		mainW.menuItemCompileIntonationData.addActionListener(compileIntonationData);
+		mainW.menuItemLayoutRules.addActionListener(layoutRules);
+		mainW.menuItemSortRules.addActionListener(sortRules);
 
 		// Help
 
@@ -893,6 +1160,8 @@ public class EventHandlers {
 		boolean toSetVisible = MainWindow.tabbedPaneGraphs.getTabCount() != 0;
 		mainW.menuItemSave.setVisible(toSetVisible);
 		mainW.menuItemSaveAs.setVisible(toSetVisible);
+		mainW.menuItemSaveSelection.setVisible(toSetVisible);
+		mainW.menuItemSavePitchEnvelope.setVisible(toSetVisible);
 		mainW.menuItemClose.setVisible(toSetVisible);
 		mainW.menuItemCloseAll.setVisible(toSetVisible);
 	}

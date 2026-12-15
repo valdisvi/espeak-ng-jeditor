@@ -155,20 +155,30 @@ public class EspeakNg {
 	 */
 	public String getVoiceFromSelection() {
 		String text = "";
+		String dynamicVoice = null;
 
 		// Get voice from selection
 		// Voice -> Select Voice
 		for (Enumeration<AbstractButton> buttons = mainW.groupOfVoices.getElements(); buttons.hasMoreElements();) {
 			AbstractButton button = buttons.nextElement();
 			if (button.isSelected()) {
-				text = button.getText();
+				Object voiceId = button.getClientProperty("voiceId");
+				if (voiceId != null)
+					dynamicVoice = String.valueOf(voiceId);
+				else
+					text = button.getText();
 				break;
 			}
 		}
 
+		if (dynamicVoice != null) {
+			String voice = dynamicVoice;
+			if (!voiceVariant.equals("") && !voice.contains("+"))
+				voice += "+" + voiceVariant;
+			return voice;
+		}
+
 		String voice = "en";
-//		if (text.equals("Russian"))
-//			voice = "ru";
 		if (text.equals("Latvian"))
 			voice = "lv";
 		if (text.equals("Polish"))
@@ -179,6 +189,8 @@ public class EspeakNg {
 			voice = "ja";
 		if (text.equals("Spanish"))
 			voice = "es";
+		if (text.equals("Tamil"))
+			voice = "ta";
 
 		if(!voiceVariant.equals(""))
 			voice +="+"+voiceVariant;

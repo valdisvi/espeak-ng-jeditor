@@ -31,6 +31,14 @@ JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeS
 
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSynthesizePhonemeOptions
+ * Signature: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;III)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSynthesizePhonemeOptions
+  (JNIEnv *, jclass, jstring, jstring, jstring, jint, jint, jint);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
  * Method:    nativeSynthesizeText
  * Signature: (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)[B
  */
@@ -140,6 +148,22 @@ JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeGetSpec
  */
 JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpectSeq
   (JNIEnv *, jclass, jobject, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeSaveSpectSeqSelection
+ * Signature: (Lorg/espeakng/jeditor/jni/SpectSeq;Ljava/lang/String;)I
+ */
+JNIEXPORT jint JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeSaveSpectSeqSelection
+  (JNIEnv *, jclass, jobject, jstring);
+
+/*
+ * Class:     org_espeakng_jeditor_jni_ESpeakService
+ * Method:    nativeListVoices
+ * Signature: (Ljava/lang/String;)[Ljava/lang/String;
+ */
+JNIEXPORT jobjectArray JNICALL Java_org_espeakng_jeditor_jni_ESpeakService_nativeListVoices
+  (JNIEnv *, jclass, jstring);
 
 /*
  * Class:     org_espeakng_jeditor_jni_ESpeakService
