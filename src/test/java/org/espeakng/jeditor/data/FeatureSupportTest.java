@@ -132,6 +132,22 @@ public class FeatureSupportTest {
 		File utf8 = DictionaryTools.convertToUtf8(source, "ru");
 		assertEquals("Привет", new String(Files.readAllBytes(utf8.toPath()),
 				StandardCharsets.UTF_8));
+
+		// Voice ids may carry a family namespace prefix (zle/ru).
+		File namespaced = new File(dir, "ru_word2");
+		Files.write(namespaced.toPath(), new byte[] { (byte) 0xf0, (byte) 0xd2,
+				(byte) 0xc9, (byte) 0xd7, (byte) 0xc5, (byte) 0xd4 });
+		File namespacedUtf8 = DictionaryTools.convertToUtf8(namespaced, "zle/ru");
+		assertEquals("Привет", new String(
+				Files.readAllBytes(namespacedUtf8.toPath()),
+				StandardCharsets.UTF_8));
+
+		// Turkish uses ISO-8859-9 rather than Latin-1 for 0xF0 (ğ).
+		File turkish = new File(dir, "tr_word");
+		Files.write(turkish.toPath(), new byte[] { (byte) 0xf0 });
+		File turkishUtf8 = DictionaryTools.convertToUtf8(turkish, "trk/tr");
+		assertEquals("ğ", new String(Files.readAllBytes(turkishUtf8.toPath()),
+				StandardCharsets.UTF_8));
 	}
 
 	@Test

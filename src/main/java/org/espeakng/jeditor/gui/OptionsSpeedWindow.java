@@ -66,7 +66,7 @@ public class OptionsSpeedWindow extends JFrame {
 
 		spinner = new JSpinner();
 		spinner.setName("spinner");
-		spinner.setModel(new SpinnerNumberModel(175, 80, 500, 1));
+		spinner.setModel(new SpinnerNumberModel(160, 80, 500, 1));
 		spinner.setBounds(22, 29, 200, 34);
 		getContentPane().add(spinner);
 	}

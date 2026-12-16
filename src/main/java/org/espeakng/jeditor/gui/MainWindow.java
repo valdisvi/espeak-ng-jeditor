@@ -166,6 +166,16 @@ public class MainWindow extends JFrame {
 	public static final JSpinner spampF = new JSpinner();
 	public static final JSpinner spampS = new JSpinner();
 	public static final JSpinner spms = new JSpinner();
+	public static final JSpinner spAV = new JSpinner();
+	public static final JSpinner spFNZ = new JSpinner();
+	public static final JSpinner spTilt = new JSpinner();
+	public static final JSpinner spAspr = new JSpinner();
+	public static final JSpinner spSkew = new JSpinner();
+	public static final JSpinner spkopen = new JSpinner();
+	public static final JSpinner spAVp = new JSpinner();
+	public static final JSpinner spFric = new JSpinner();
+	public static final JSpinner spFricBP = new JSpinner();
+	public static final JSpinner spTurb = new JSpinner();
 	public JButton btnZoom;
 	public JButton btnZoom_1;
 	public JTextArea textAreaIn;
@@ -979,52 +989,52 @@ getContentPane().setLayout(groupLayout);
 		spampF.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spampF);
 
-		JSpinner spAV = new JSpinner();
+		spAV.setName("spAV");
 		spAV.setBounds(tfx0, tfy0 + 10 * (compHeight + tfygap), compWidth, compHeight);
 		spAV.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spAV);
 
-		JSpinner spFNZ = new JSpinner();
+		spFNZ.setName("spFNZ");
 		spFNZ.setBounds(tfx0 + 2 * (tfxgap + compWidth), tfy0 + 10 * (compHeight + tfygap), compWidth, compHeight);
 		spFNZ.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spFNZ);
 
-		JSpinner spTilt = new JSpinner();
+		spTilt.setName("spTilt");
 		spTilt.setBounds(tfx0, tfy0 + 11 * (compHeight + tfygap), compWidth, compHeight);
 		spTilt.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spTilt);
 
-		JSpinner spAspr = new JSpinner();
+		spAspr.setName("spAspr");
 		spAspr.setBounds(tfx0 + 2 * (tfxgap + compWidth), tfy0 + 11 * (compHeight + tfygap), compWidth, compHeight);
 		spAspr.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spAspr);
 
-		JSpinner spSkew = new JSpinner();
+		spSkew.setName("spSkew");
 		spSkew.setBounds(tfx0 + 4 * (tfxgap + compWidth), tfy0 + 11 * (compHeight + tfygap), compWidth, compHeight);
 		spSkew.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spSkew);
 
-		JSpinner spAVp = new JSpinner();
+		spAVp.setName("spAVp");
 		spAVp.setBounds(tfx0, tfy0 + 12 * (compHeight + tfygap), compWidth, compHeight);
 		spAVp.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spAVp);
 
-		JSpinner spFric = new JSpinner();
+		spFric.setName("spFric");
 		spFric.setBounds(tfx0 + 2 * (tfxgap + compWidth), tfy0 + 12 * (compHeight + tfygap), compWidth, compHeight);
 		spFric.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spFric);
 
-		JSpinner spFricBP = new JSpinner();
+		spFricBP.setName("spFricBP");
 		spFricBP.setBounds(tfx0 + 4 * (tfxgap + compWidth), tfy0 + 12 * (compHeight + tfygap), compWidth, compHeight);
 		spFricBP.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spFricBP);
 
-		JSpinner spkopen = new JSpinner();
+		spkopen.setName("spkopen");
 		spkopen.setBounds(tfx0, tfy0 + 13 * (compHeight + tfygap), compWidth, compHeight);
 		spkopen.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spkopen);
 
-		JSpinner spTurb = new JSpinner();
+		spTurb.setName("spTurb");
 		spTurb.setBounds(tfx0 + 2 * (tfxgap + compWidth), tfy0 + 13 * (compHeight + tfygap), compWidth, compHeight);
 		spTurb.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spTurb);

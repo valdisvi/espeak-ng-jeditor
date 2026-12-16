@@ -452,10 +452,21 @@ public class Graph {
 		}
 	}
 
-	// to get first element in mapPanels
+	/**
+	 * Shows the currently selected frame, or selects and loads the first frame
+	 * when none is selected. Switching back to a phoneme tab therefore keeps
+	 * the frame the user was editing, like SpectDisplay::OnActivate().
+	 */
 	public void loadFirstFrame() {
-		// load first frame
-
+		if (mapPanels.isEmpty())
+			return;
+		for (Map.Entry<JPanel, Frame> entry : mapPanels.entrySet()) {
+			if (entry.getValue().selected) {
+				entry.getKey().requestFocus();
+				showFrameValues(entry.getKey());
+				return;
+			}
+		}
 		Map.Entry<JPanel, Frame> entry = mapPanels.entrySet().iterator().next();
 		entry.getKey().requestFocus();
 		loadFrame(entry.getKey());
@@ -492,13 +503,11 @@ public class Graph {
 	public void loadFrame(JPanel currentPanel) {
 
 		Frame frameToLoad = mapPanels.get(currentPanel);
-		currentPanel.requestFocus();
+		if (frameToLoad == null)
+			return;
 		frameToLoad.selected = true;
-		MainWindow mainW = MainWindow.getMainWindow();
-		mainW.focusedFrame = frameToLoad;
-		mainW.focusedPanel = currentPanel;
 		selectedFrames.clear();
-		
+		selectedFrames.add(frameToLoad);
 
 		for (Map.Entry<JPanel, Frame> entry : mapPanels.entrySet()) {
 			if (!entry.getValue().equals(frameToLoad)) {
@@ -510,15 +519,24 @@ public class Graph {
 								loweredbevel));
 			}
 		}
-		currentPanel.requestFocus();
-	
-	;
-      
-		
-		
 		currentPanel.setBorder(BorderFactory.createTitledBorder(null, "Amplitude", 1, 2));
-		
-       
+		showFrameValues(currentPanel);
+	}
+
+	/**
+	 * Loads the dialog and spinner values for {@code currentPanel} without
+	 * changing which frames are selected. Used when a frame is Ctrl-clicked or
+	 * when the frame list is redrawn while preserving a multi-selection.
+	 */
+	private void showFrameValues(JPanel currentPanel) {
+		Frame frameToLoad = mapPanels.get(currentPanel);
+		if (frameToLoad == null)
+			return;
+		currentPanel.requestFocus();
+		MainWindow mainW = MainWindow.getMainWindow();
+		mainW.focusedFrame = frameToLoad;
+		mainW.focusedPanel = currentPanel;
+
 		Peak_t[] peaks = frameToLoad.peaks;
 		String value;
 
@@ -546,14 +564,34 @@ public class Graph {
 		MainWindow.tfmS.setText(String.valueOf((int) (getFrameLength(frameToLoad, true) + 0.5f)));
 		MainWindow.spampF.setValue(frameToLoad.amp_adjust);
 
+		short[] klatt = frameToLoad.klatt_param;
+		if (klatt != null) {
+			if (klatt.length > 0) MainWindow.spAV.setValue((int) klatt[0]);
+			if (klatt.length > 1) MainWindow.spFNZ.setValue((int) klatt[1]);
+			if (klatt.length > 2) MainWindow.spTilt.setValue((int) klatt[2]);
+			if (klatt.length > 3) MainWindow.spAspr.setValue((int) klatt[3]);
+			if (klatt.length > 4) MainWindow.spSkew.setValue((int) klatt[4]);
+			if (klatt.length > 5) MainWindow.spkopen.setValue((int) klatt[5]);
+			if (klatt.length > 6) MainWindow.spAVp.setValue((int) klatt[6]);
+			if (klatt.length > 7) MainWindow.spFric.setValue((int) klatt[7]);
+			if (klatt.length > 8) MainWindow.spFricBP.setValue((int) klatt[8]);
+			if (klatt.length > 9) MainWindow.spTurb.setValue((int) klatt[9]);
+		}
+
 		// Sequence-wide values are the same for every frame; refresh the
 		// spinners so they always describe the graph which is in focus.
 		if (phoneme != null) {
 			MainWindow.spampS.setValue((int) phoneme.spect.amplitude);
 			MainWindow.spms.setValue(phoneme.spect.duration);
 		}
-	
+	}
 
+	/** Directory containing espeak-ng-data, taken from the editor settings. */
+	private static String configuredDataPath() {
+		MainWindow window = MainWindow.getMainWindow();
+		if (window != null && window.eventHandlers != null)
+			return window.eventHandlers.getDataPath();
+		return new File("../espeak-ng").getAbsolutePath();
 	}
 	
 	/**
@@ -572,7 +610,7 @@ public class Graph {
 			language = new EspeakNg(window).getVoiceFromSelection();
 
 		final String voice = language;
-		final String dataPath = new File("../espeak-ng").getAbsolutePath();
+		final String dataPath = configuredDataPath();
 		final Phoneme source = phoneme;
 
 		Thread playback;
@@ -617,6 +655,39 @@ public class Graph {
 			panel.repaint();
 			panel.revalidate();
 		}
+	}
+
+	/**
+	 * Inserts the clipboard frames before {@code index}, shifting their times
+	 * and the times of the following frames to make room, matching
+	 * {@code SpectSeq::ClipboardInsert()} (SHIFT+CTRL+V).
+	 */
+	private void insertClipboardFrames(ArrayList<Frame> frames, int index) {
+		if (copyFrames.isEmpty())
+			return;
+
+		int insertAt = index;
+		if (insertAt < 0 || insertAt > frames.size())
+			insertAt = frames.size();
+		float timeOffset = (float) copyFrames.get(0).time;
+		float baseTime = insertAt < frames.size()
+				? (float) frames.get(insertAt).time
+				: (frames.isEmpty() ? 0f
+						: (float) frames.get(frames.size() - 1).time);
+		float timeInc = 0f;
+		ArrayList<Frame> inserted = new ArrayList<Frame>();
+		for (Frame source : copyFrames) {
+			Frame copy = cloneFrame(source);
+			copy.time = source.time + (baseTime - timeOffset);
+			timeInc = (float) (copy.time - baseTime)
+					+ (float) (copy.length / 1000.0);
+			inserted.add(copy);
+		}
+		for (int i = insertAt; i < frames.size(); i++)
+			frames.get(i).time += timeInc;
+		frames.addAll(insertAt, inserted);
+		ShowFrames(frames, filePanel, mapPanels);
+		loadFrameAt(insertAt);
 	}
 
 	/**
@@ -780,6 +851,7 @@ public class Graph {
 		copy.amp_adjust = source.amp_adjust;
 		copy.amplitude = source.amplitude;
 		copy.keyframe = source.keyframe;
+		copy.selected = source.selected;
 		copy.max_x = source.max_x;
 		copy.max_y = source.max_y;
 
@@ -878,7 +950,7 @@ public class Graph {
 			language = new EspeakNg(window).getVoiceFromSelection();
 
 		final String voice = language;
-		final String dataPath = new File("../espeak-ng").getAbsolutePath();
+		final String dataPath = configuredDataPath();
 		Thread playback = new Thread(
 				() -> ESpeakService.playSpectSeq(single, voice, dataPath),
 				"frame-playback");
@@ -891,11 +963,31 @@ public class Graph {
 	 * like the reference editor's CTRL+I menu item.
 	 */
 	private void interpolateCurrent(JPanel panel) {
-		ArrayList<JPanel> panels = new ArrayList<JPanel>(mapPanels.keySet());
-		int index = panels.indexOf(panel);
-		if (index <= 0 || index >= panels.size() - 1) {
-			JOptionPane.showMessageDialog(panel,
-					"Interpolation needs a previous and a next keyframe");
+		Frame target = mapPanels.get(panel);
+		if (target == null)
+			return;
+		ArrayList<Frame> frames = displayedFrames();
+		int index = frames.indexOf(target);
+		Frame previous = null;
+		Frame next = null;
+		for (int i = index - 1; i >= 0; i--) {
+			if (frames.get(i).keyframe) {
+				previous = frames.get(i);
+				break;
+			}
+		}
+		for (int i = index + 1; i < frames.size(); i++) {
+			if (frames.get(i).keyframe) {
+				next = frames.get(i);
+				break;
+			}
+		}
+		if (previous == null) {
+			JOptionPane.showMessageDialog(panel, "No previous keyframe");
+			return;
+		}
+		if (next == null) {
+			JOptionPane.showMessageDialog(panel, "No subsequent keyframe");
 			return;
 		}
 		String input = JOptionPane
@@ -904,9 +996,7 @@ public class Graph {
 			return;
 		try {
 			int percentage = Integer.parseInt(input.trim());
-			interpolateAdjacent(mapPanels.get(panels.get(index - 1)),
-					mapPanels.get(panels.get(index)),
-					mapPanels.get(panels.get(index + 1)), percentage);
+			interpolateAdjacent(previous, target, next, percentage);
 			loadFrame(panel);
 			repaintAllFrames();
 		} catch (NumberFormatException e) {
@@ -956,9 +1046,17 @@ public class Graph {
 		});
 		popup.add(constructVowel);
 
-		JMenuItem marker = new JMenuItem("Marker (toggle)\tCTRL+M");
+		JMenuItem marker = new JMenuItem("Marker (toggle)\tCTRL+N");
 		marker.addActionListener(a -> {
-			frame.markers[0] = !frame.markers[0];
+			String[] possibleValues = { "0", "1", "2", "3", "4", "5",
+					"6", "7" };
+			Object choice = JOptionPane.showInputDialog(panel, "Marker",
+					"Toggle marker", JOptionPane.PLAIN_MESSAGE, null,
+					possibleValues, possibleValues[1]);
+			if (choice == null)
+				return;
+			int markerIndex = Integer.parseInt(choice.toString());
+			frame.markers[markerIndex] = !frame.markers[markerIndex];
 			repaintAllFrames();
 		});
 		popup.add(marker);
@@ -980,9 +1078,14 @@ public class Graph {
 		popup.add(zero);
 
 		JMenu markers = new JMenu("Toggle Marker");
-		for (int i = 0; i < 8; i++) {
-			final int markerIndex = i;
-			JMenuItem item = new JMenuItem(String.valueOf(i));
+		String[] markerLabels = { "1  Vowel break point",
+				"2  Reduce length changes", "3  Break F0 to F2",
+				"4  Break. All formants",
+				"5  Allow greater rate of formant change", "6  Trill",
+				"7  Defer wav mixing" };
+		for (int i = 0; i < markerLabels.length; i++) {
+			final int markerIndex = i + 1;
+			JMenuItem item = new JMenuItem(markerLabels[i]);
 			item.addActionListener(a -> {
 				frame.markers[markerIndex] = !frame.markers[markerIndex];
 				repaintAllFrames();
@@ -1106,10 +1209,12 @@ public class Graph {
 
 			switch (ke.getKeyCode()) { // frequency ++
 			case KeyEvent.VK_RIGHT: {
-				frameToLoad.peaks[sel_peak].pkfreq += x_incr;
-				if (frameToLoad.peaks[sel_peak].pkfreq >= MAX_DISPLAY_FREQ) {
-					frameToLoad.peaks[sel_peak].pkfreq = MAX_DISPLAY_FREQ;
+				short freq = frameToLoad.peaks[sel_peak].pkfreq;
+				freq = (short) (freq - (freq % x_incr) + x_incr);
+				if (freq >= MAX_DISPLAY_FREQ) {
+					freq = MAX_DISPLAY_FREQ;
 				}
+				frameToLoad.peaks[sel_peak].pkfreq = freq;
 				adjustPeaks(frameToLoad, sel_peak, 1);
 				loadFrame(curr);
 				curr.repaint();
@@ -1117,10 +1222,12 @@ public class Graph {
 				break;
 			}
 			case KeyEvent.VK_LEFT: { // frequency --
-				frameToLoad.peaks[sel_peak].pkfreq -= x_incr;
-				if (frameToLoad.peaks[sel_peak].pkfreq < 50) {
-					frameToLoad.peaks[sel_peak].pkfreq = 50;
+				short freq = frameToLoad.peaks[sel_peak].pkfreq;
+				freq = (short) (freq - (freq % x_incr) - x_incr);
+				if (freq < 50) {
+					freq = 50;
 				}
+				frameToLoad.peaks[sel_peak].pkfreq = freq;
 				adjustPeaks(frameToLoad, sel_peak, -1);
 				loadFrame(curr);
 				curr.validate();
@@ -1128,7 +1235,12 @@ public class Graph {
 				break;
 			}
 			case KeyEvent.VK_UP: {// height ++
-				frameToLoad.peaks[sel_peak].pkheight += y_incr;
+				short height = frameToLoad.peaks[sel_peak].pkheight;
+				height = (short) (height - (height % y_incr) + y_incr);
+				if (height >= 0x7fff || height < 0) {
+					height = 0x7fff;
+				}
+				frameToLoad.peaks[sel_peak].pkheight = height;
 				frameToLoad.keyframe = true;
 				loadFrame(curr);
 				curr.validate();
@@ -1136,14 +1248,19 @@ public class Graph {
 				break;
 			}
 			case KeyEvent.VK_DOWN: { // height --
-				if ((mapPanels.get(curr).peaks[sel_peak].pkfreq - y_incr) >= 0) {
-					frameToLoad.peaks[sel_peak].pkheight -= y_incr;
+				short height = frameToLoad.peaks[sel_peak].pkheight;
+				height = (short) (height - (height % y_incr) - y_incr);
+				if (height <= 0) {
+					height = 0;
+					frameToLoad.peaks[sel_peak].pkheight = height;
 					frameToLoad.keyframe = Phoneme
 							.isKeyframe(frameToLoad.peaks);
-					loadFrame(curr);
-					curr.validate();
-					curr.repaint();
+				} else {
+					frameToLoad.peaks[sel_peak].pkheight = height;
 				}
+				loadFrame(curr);
+				curr.validate();
+				curr.repaint();
 				break;
 			}
 			case KeyEvent.VK_PERIOD: { // width++, SHIFT gives '>' (width += 2)
@@ -1152,12 +1269,15 @@ public class Graph {
 					peak.pkright += 2;
 					peak.pkwidth += 2;
 				} else if (control) {
-					peak.pkright -= 5; // pkwidth
-					peak.pkwidth += 5; // pkright
+					if (sel_peak < 3) {
+						peak.pkright += 5;
+						peak.pkwidth -= 5;
+					}
 				} else {
 					peak.pkright += 10;
 					peak.pkwidth += 10;
 				}
+				clampPeakWidth(peak);
 				loadFrame(curr);
 				curr.validate();
 				curr.repaint();
@@ -1168,36 +1288,26 @@ public class Graph {
 				if (shift) {
 					peak.pkright -= 2;
 					peak.pkwidth -= 2;
-					if (peak.pkright < 0)
-						peak.pkright = 0;
-					if (peak.pkwidth < 0)
-						peak.pkwidth = 0;
 				} else if (control) {
-					peak.pkright += 5; // pkwidth
-					peak.pkwidth -= 5; // pkright
+					if (sel_peak < 3) {
+						peak.pkright -= 5;
+						peak.pkwidth += 5;
+					}
 				} else {
 					peak.pkwidth -= 10;
 					peak.pkright -= 10;
-					if (peak.pkwidth < 0) {
-						peak.pkwidth = 0;
-					}
-					if (peak.pkright < 0) {
-						peak.pkright = 0;
-					}
 				}
+				clampPeakWidth(peak);
 				loadFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
 			}
-			case KeyEvent.VK_LESS: { // width += 2 on keyboards which send '<'
+			case KeyEvent.VK_LESS: { // width -= 2 on keyboards which send '<'
 				Peak_t peak = frameToLoad.peaks[sel_peak];
 				peak.pkright -= 2;
 				peak.pkwidth -= 2;
-				if (peak.pkright < 0)
-					peak.pkright = 0;
-				if (peak.pkwidth < 0)
-					peak.pkwidth = 0;
+				clampPeakWidth(peak);
 				loadFrame(curr);
 				curr.validate();
 				curr.repaint();
@@ -1207,24 +1317,26 @@ public class Graph {
 				Peak_t peak = frameToLoad.peaks[sel_peak];
 				peak.pkright += 2;
 				peak.pkwidth += 2;
+				clampPeakWidth(peak);
 				loadFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
 			}
 
-			case KeyEvent.VK_OPEN_BRACKET: { // width--
-				frameToLoad.peaks[sel_peak].pkwidth -= 10;
-				if (frameToLoad.peaks[sel_peak].pkwidth < 0) {
-					frameToLoad.peaks[sel_peak].pkwidth = 0;
-				}
+			case KeyEvent.VK_OPEN_BRACKET: { // right slope width--
+				Peak_t peak = frameToLoad.peaks[sel_peak];
+				peak.pkright -= 10;
+				clampPeakWidth(peak);
 				loadFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
 			}
-			case KeyEvent.VK_CLOSE_BRACKET: { // width++
-				frameToLoad.peaks[sel_peak].pkwidth += 10;
+			case KeyEvent.VK_CLOSE_BRACKET: { // right slope width++
+				Peak_t peak = frameToLoad.peaks[sel_peak];
+				peak.pkright += 10;
+				clampPeakWidth(peak);
 				loadFrame(curr);
 				curr.validate();
 				curr.repaint();
@@ -1233,7 +1345,10 @@ public class Graph {
 			case KeyEvent.VK_SLASH: { // make peak symetrical
 				int i = frameToLoad.peaks[sel_peak].pkright
 						+ frameToLoad.peaks[sel_peak].pkwidth;
-				frameToLoad.peaks[sel_peak].pkright = frameToLoad.peaks[sel_peak].pkright = (short) (i / 2);
+				Peak_t peak = frameToLoad.peaks[sel_peak];
+				peak.pkright = (short) (i / 2);
+				peak.pkwidth = (short) (i / 2);
+				clampPeakWidth(peak);
 				loadFrame(curr);
 				curr.validate();
 				curr.repaint();
@@ -1293,7 +1408,7 @@ public class Graph {
 				break;
 
 			case KeyEvent.VK_X: // next peak
-				if (sel_peak < 7) {
+				if (sel_peak < 8) {
 					sel_peak++;
 					curr.repaint();
 					curr.revalidate();
@@ -1301,10 +1416,14 @@ public class Graph {
 				}
 				break;
 			default: {
-				if (ke.getKeyCode() >= 0x30 && ke.getKeyCode() < 0x39) {
-					sel_peak = ke.getKeyCode() - 48;
+				if (!control && ke.getKeyCode() >= KeyEvent.VK_0
+						&& ke.getKeyCode() <= KeyEvent.VK_9) {
+					sel_peak = ke.getKeyCode() - KeyEvent.VK_0;
+					if (sel_peak >= 9)
+						sel_peak = 8;
 					curr.repaint();
 					curr.revalidate();
+					repaintActive();
 				}
 				break;
 			}
@@ -1314,9 +1433,6 @@ public class Graph {
 			if (control) {
 				switch (ke.getKeyCode()) {
 				case KeyEvent.VK_A: { // CTRL-A
-					selectedFrames.clear();
-					selectedFrames = new ArrayList<Frame>(mapPanels.values());
-
 					for (Iterator<JPanel> i = mapPanels.keySet().iterator(); i
 							.hasNext();) {
 						JPanel element = i.next();
@@ -1328,26 +1444,33 @@ public class Graph {
 					break;
 				}
 				case KeyEvent.VK_C: { // CTRL-C
-					copyFrames.clear();
-					for (Frame frame : selectedFrames)
-						copyFrames.add(cloneFrame(frame));
+					ArrayList<Frame> copied = new ArrayList<Frame>();
+					for (Frame frame : mapPanels.values()) {
+						if (frame.selected)
+							copied.add(cloneFrame(frame));
+					}
+					if (!copied.isEmpty()) {
+						copyFrames.clear();
+						copyFrames.addAll(copied);
+					}
 					break;
 				}
 				case KeyEvent.VK_X: { // CTRL-X
 					ArrayList<Frame> remaining = new ArrayList<Frame>();
 					ArrayList<Frame> removed = new ArrayList<Frame>();
 					for (Frame frame : mapPanels.values()) {
-						if (selectedFrames.contains(frame))
+						if (frame.selected)
 							removed.add(frame);
 						else
 							remaining.add(frame);
 					}
 
-					copyFrames.clear();
-					for (Frame frame : removed)
-						copyFrames.add(cloneFrame(frame));
-					selectedFrames.clear();
-					ShowFrames(remaining, filePanel, mapPanels);
+					if (!removed.isEmpty()) {
+						copyFrames.clear();
+						for (Frame frame : removed)
+							copyFrames.add(cloneFrame(frame));
+						ShowFrames(remaining, filePanel, mapPanels);
+					}
 					break;
 				}
 				case KeyEvent.VK_V: { // CTRL-V, SHIFT+CTRL-V inserts above
@@ -1360,12 +1483,7 @@ public class Graph {
 						index = frames.size();
 
 					if (shift) {
-						ArrayList<Frame> inserted = new ArrayList<Frame>();
-						for (Frame frame : copyFrames)
-							inserted.add(cloneFrame(frame));
-						frames.addAll(index, inserted);
-						ShowFrames(frames, filePanel, mapPanels);
-						loadFrameAt(index);
+						insertClipboardFrames(frames, index);
 					} else {
 						for (int i = 0; i < copyFrames.size()
 								&& index + i < frames.size(); i++) {
@@ -1393,22 +1511,7 @@ public class Graph {
 					break;
 				}
 				case KeyEvent.VK_I: { // CTRL-I
-
-					if (curr == prev) {
-						JOptionPane.showMessageDialog(curr,
-								"No previous keyframe!");
-						break;
-					} else if (curr == next) {
-						JOptionPane.showMessageDialog(curr,
-								"No subsequent keyframe!");
-						break;
-					} else {
-						interpolateAdjacent(mapPanels.get(prev),
-								mapPanels.get(curr), mapPanels.get(next));
-						loadFrame(curr);
-						curr.repaint();
-						curr.revalidate();
-					}
+					interpolateCurrent(curr);
 					break;
 				}
 				case KeyEvent.VK_B: { // CTRL-B
@@ -1435,13 +1538,13 @@ public class Graph {
 					curr.revalidate();
 					break;
 				}
-				case KeyEvent.VK_N: { // CTRL-N, put in new marker
+				case KeyEvent.VK_N: { // CTRL-N, toggle a numbered marker
 
 					String[] possibleValues = { "0", "1", "2", "3", "4", "5",
 							"6", "7" };
 					Object choice = JOptionPane.showInputDialog(null, "Marker",
 							"Toggle marker", JOptionPane.PLAIN_MESSAGE, null,
-							possibleValues, possibleValues[0]);
+							possibleValues, possibleValues[1]);
 					if (choice == null)
 						break;
 					int inputValue = Integer.parseInt(choice.toString());
@@ -1455,13 +1558,9 @@ public class Graph {
 					curr.revalidate();
 					break;
 				}
-				case KeyEvent.VK_M: { // CTRL-M
-
-					if (mapPanels.get(curr).markers[0]) {
-						mapPanels.get(curr).markers[0] = false;
-					} else {
-						mapPanels.get(curr).markers[0] = true;
-					}
+				case KeyEvent.VK_M: { // CTRL-M toggles the first (vowel centre) marker
+					Frame frame = mapPanels.get(curr);
+					frame.markers[1] = !frame.markers[1];
 					loadFrame(curr);
 					curr.repaint();
 					curr.revalidate();
@@ -1510,7 +1609,6 @@ public class Graph {
 			for (int i = 0; i < frames.size(); i++) {
 
 				Frame currentFrame = frames.get(i);
-				currentFrame.selected = false;
 				if (max_x < currentFrame.max_x)
 					max_x = currentFrame.max_x;
 				max_y = currentFrame.max_y;
@@ -1523,8 +1621,10 @@ public class Graph {
 				keyframe.setBackground(currentFrame.keyframe
 						? new Color(255, 253, 250)
 						: Color.WHITE);
-				keyframe.setBorder(BorderFactory.createCompoundBorder(
-						raisedbevel, loweredbevel));
+				keyframe.setBorder(currentFrame.selected
+						? BorderFactory.createMatteBorder(1, 5, 1, 1, Color.red)
+						: BorderFactory.createCompoundBorder(raisedbevel,
+								loweredbevel));
 				keyframe.setVisible(true);
 				y += keyframeHeight + 5;
 				keyframe.addKeyListener(keyListener);
@@ -1540,7 +1640,6 @@ public class Graph {
 										.createMatteBorder(1, 5, 1, 1,
 												Color.red));
 								f.selected = true;
-								selectedFrames.add(f);
 							} else {
 								Border raisedbevel = BorderFactory
 										.createRaisedBevelBorder();
@@ -1549,9 +1648,14 @@ public class Graph {
 								keyframe.setBorder(BorderFactory
 										.createCompoundBorder(raisedbevel,
 												loweredbevel));
-								selectedFrames.remove(f);
 								f.selected = false;
 							}
+							selectedFrames.clear();
+							for (Frame selected : mapPanels.values()) {
+								if (selected.selected)
+									selectedFrames.add(selected);
+							}
+							showFrameValues(keyframe);
 						} else {
 							Border raisedbevel = BorderFactory
 									.createRaisedBevelBorder();
@@ -1615,7 +1719,17 @@ public class Graph {
 				mapPanels.put(keyframe, currentFrame);
 
 			}
-			loadFirstFrame();
+			JPanel selectedPanel = null;
+			for (Map.Entry<JPanel, Frame> entry : mapPanels.entrySet()) {
+				if (entry.getValue().selected) {
+					selectedPanel = entry.getKey();
+					break;
+				}
+			}
+			if (selectedPanel != null)
+				showFrameValues(selectedPanel);
+			else
+				loadFirstFrame();
 
 		}
 
@@ -1624,6 +1738,19 @@ public class Graph {
 		filePanel2.repaint();
 		filePanel2.addKeyListener(keyListener);
 
+	}
+
+	/**
+	 * Keeps the left and right slopes of a peak at least 50 units wide, as the
+	 * reference editor does after every peak edit.
+	 */
+	private static void clampPeakWidth(Peak_t peak) {
+		if (peak == null)
+			return;
+		if (peak.pkwidth < 50)
+			peak.pkwidth = 50;
+		if (peak.pkright < 50)
+			peak.pkright = 50;
 	}
 
 	//
@@ -1661,14 +1788,21 @@ public class Graph {
 	 * Interpolates {@code curr} between {@code prev} and {@code next} by the
 	 * given percentage, matching {@code SpectSeq::InterpolateAdjacent()}.
 	 */
-	public void interpolateAdjacent(Frame prev, Frame curr, Frame next,
+	public static void interpolateAdjacent(Frame prev, Frame curr, Frame next,
 			int percentage) {
 		float ratio = (float) (percentage / 100.0);
 		for (int n = 0; n < 9; n++) {
-			curr.peaks[n].pkfreq += ((next.peaks[n].pkfreq - prev.peaks[n].pkfreq) * ratio);
-			curr.peaks[n].pkheight += ((next.peaks[n].pkheight - prev.peaks[n].pkheight) * ratio);
-			curr.peaks[n].pkright += ((next.peaks[n].pkright - prev.peaks[n].pkright) * ratio);
-			curr.peaks[n].pkwidth += ((next.peaks[n].pkwidth - prev.peaks[n].pkwidth) * ratio);
+			Peak_t p = curr.peaks[n];
+			Peak_t p1 = prev.peaks[n];
+			Peak_t p2 = next.peaks[n];
+			p.pkfreq = (short) (p1.pkfreq
+					+ (int) ((p2.pkfreq - p1.pkfreq) * ratio));
+			p.pkheight = (short) (p1.pkheight
+					+ (int) ((p2.pkheight - p1.pkheight) * ratio));
+			p.pkwidth = (short) (p1.pkwidth
+					+ (int) ((p2.pkwidth - p1.pkwidth) * ratio));
+			p.pkright = (short) (p1.pkright
+					+ (int) ((p2.pkright - p1.pkright) * ratio));
 		}
 		curr.keyframe = true;
 	}

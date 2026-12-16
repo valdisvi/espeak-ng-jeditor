@@ -16,8 +16,8 @@ public class ProsodyPhoneme implements Serializable {
 
 	/** Pitch envelope shapes offered by the Prosody context menu. */
 	public static final String[] ENVELOPE_NAMES = { "fall", "rise", "fall-rise",
-			"fall-rise 2", "rise-fall", "fall-rise 3", "fall-rise 4", "fall 2",
-			"rise 2", "rise-fall-rise" };
+			"fall-rise2", "rise-fall", "fall-rise3", "fall-rise4", "fall2",
+			"rise2", "rise-fall-rise" };
 
 	private String name;
 	private int duration;

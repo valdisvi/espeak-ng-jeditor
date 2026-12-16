@@ -37,6 +37,17 @@ public class EspeakNg {
 	 */
 	private static String voiceVariant = "";
 
+	/** Voice chosen from a file with Voice -> Select Voice..., or null. */
+	private static String selectedVoice = null;
+
+	public static void setSelectedVoice(String voice) {
+		selectedVoice = (voice == null || voice.isEmpty()) ? null : voice;
+	}
+
+	public static String getSelectedVoice() {
+		return selectedVoice;
+	}
+
 	public EspeakNg(MainWindow mainW) {
 		this(mainW, null);
 	}
@@ -171,29 +182,29 @@ public class EspeakNg {
 			}
 		}
 
-		if (dynamicVoice != null) {
-			String voice = dynamicVoice;
-			if (!voiceVariant.equals("") && !voice.contains("+"))
-				voice += "+" + voiceVariant;
-			return voice;
+		String voice;
+		if (selectedVoice != null) {
+			voice = selectedVoice;
+		} else if (dynamicVoice != null) {
+			voice = dynamicVoice;
+		} else {
+			voice = "en";
+			if (text.equals("Latvian"))
+				voice = "lv";
+			if (text.equals("Polish"))
+				voice = "pl";
+			if (text.equals("Korean"))
+				voice = "ko";
+			if (text.equals("Japanese"))
+				voice = "ja";
+			if (text.equals("Spanish"))
+				voice = "es";
+			if (text.equals("Tamil"))
+				voice = "ta";
 		}
 
-		String voice = "en";
-		if (text.equals("Latvian"))
-			voice = "lv";
-		if (text.equals("Polish"))
-			voice = "pl";
-		if (text.equals("Korean"))
-			voice = "ko";
-		if (text.equals("Japanese"))
-			voice = "ja";
-		if (text.equals("Spanish"))
-			voice = "es";
-		if (text.equals("Tamil"))
-			voice = "ta";
-
-		if(!voiceVariant.equals(""))
-			voice +="+"+voiceVariant;
+		if (!voiceVariant.equals("") && !voice.contains("+"))
+			voice += "+" + voiceVariant;
 		return voice;
 	}
 

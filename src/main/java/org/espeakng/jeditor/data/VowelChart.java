@@ -100,7 +100,10 @@ public class VowelChart extends JPanel {
 	 */
 	private void playVowel(String phoneme) {
 		final String table = phonemeTable;
-		final String dataPath = new File("../espeak-ng").getAbsolutePath();
+		MainWindow window = MainWindow.getMainWindow();
+		final String dataPath = (window != null && window.eventHandlers != null)
+				? window.eventHandlers.getDataPath()
+				: new File("../espeak-ng").getAbsolutePath();
 		Thread playback = new Thread(() -> ESpeakService.playPhoneme(phoneme, table, dataPath),
 				"vowel-playback");
 		playback.setDaemon(true);

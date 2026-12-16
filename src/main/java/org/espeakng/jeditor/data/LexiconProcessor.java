@@ -46,6 +46,8 @@ public final class LexiconProcessor {
 		String stressedVowel = "";
 		int vowelCount;
 		boolean hasStress;
+		final List<String> tokenNames = new ArrayList<>();
+		final List<Integer> tokenStresses = new ArrayList<>();
 	}
 
 	/** Parses eSpeak phonemes and trace to find stress position and vowels. */
@@ -78,7 +80,10 @@ public final class LexiconProcessor {
 				continue;
 			String name = columns[0];
 			int type = parseInt(columns[1], -1);
-			if (name.isEmpty() || name.startsWith("_") || type == 0)
+			boolean germanControl = "_|".equals(name) || "_!".equals(name);
+			if (name.isEmpty()
+					|| (name.startsWith("_") && !germanControl)
+					|| (type == 0 && !germanControl))
 				continue;
 
 			int scan = pos;
@@ -106,19 +111,23 @@ public final class LexiconProcessor {
 				}
 			}
 
+			int tokenStress = stress;
+			stress = 0;
+			analysis.tokenNames.add(name);
+			analysis.tokenStresses.add(tokenStress);
+
 			if (type == 2) { // phVOWEL
 				boolean schwaShort = "@-".equals(name);
 				boolean skipSchwa = schwaShort
 						&& ("ru".equals(language) || "it".equals(language));
 				if (!skipSchwa)
 					vowelIndex++;
-				if (stress > 0 && !skipSchwa) {
-					if (!analysis.hasStress || stress >= 4) {
+				if (tokenStress > 0 && !skipSchwa) {
+					if (!analysis.hasStress || tokenStress >= 4) {
 						analysis.hasStress = true;
 						analysis.stressPos = vowelIndex;
 						analysis.stressedVowel = name;
 					}
-					stress = 0;
 				}
 			}
 		}
@@ -245,7 +254,7 @@ public final class LexiconProcessor {
 		return new Summary(message, outFile);
 	}
 
-	private static final String BG_VOWELS = "аеиоуъэюяѐѝ";
+	private static final String BG_VOWELS = "аеиоуъэюяѐёѝ";
 
 	private static Summary processBulgarian(File lexiconFile, File dictSource, String dataPath)
 			throws IOException {
@@ -313,11 +322,11 @@ public final class LexiconProcessor {
 				if (analysis.vowelCount > 0 && lexStress > 0 && lexStress <= 7
 						&& nStress == 1) {
 					done = true;
-					out.append(plain).append(" \t$").append(lexStress).append('\n');
+					out.append(plain).append("\t$").append(lexStress).append('\n');
 				}
 				if (!done) {
 					nWrong++;
-					out.append("// ").append(plain).append(" \t$text ")
+					out.append("// ").append(plain).append("\t$text ")
 							.append(wordIn).append('\n');
 				} else {
 					nOut++;
@@ -392,7 +401,7 @@ public final class LexiconProcessor {
 			}
 
 			Analysis analysis = analyze(word, "de", dataPath);
-			String phonemes = decodeGerman(analysis.phonemes);
+			String phonemes = decodeGerman(analysis);
 			if (phonemes.equals(pronounce2.toString())) {
 				matched++;
 				continue;
@@ -413,8 +422,75 @@ public final class LexiconProcessor {
 				outFile);
 	}
 
-	/** Applies the phoneme-name replacements used by espeakedit's DecodePhonemes2. */
-	private static String decodeGerman(String phonemes) {
+	/**
+	 * Applies the phoneme-name replacements used by espeakedit's
+	 * DecodePhonemes2 for German. The native trace gives the exact phoneme
+	 * mnemonics, so replacements apply to whole phoneme names (for example
+	 * "3" becomes "@r" but "3:" stays "3:").
+	 */
+	private static String decodeGerman(Analysis analysis) {
+		if (analysis.tokenNames.isEmpty())
+			return decodeGermanString(analysis.phonemes);
+		StringBuilder result = new StringBuilder();
+		boolean started = false;
+		for (int i = 0; i < analysis.tokenNames.size(); i++) {
+			String name = analysis.tokenNames.get(i);
+			if ("_|".equals(name) || "_!".equals(name)) {
+				if (!started)
+					continue; // omit initial glottal stop
+				if (i + 1 < analysis.tokenNames.size()
+						&& "@-".equals(analysis.tokenNames.get(i + 1)))
+					continue; // omit before short schwa
+				result.append('?');
+				continue;
+			}
+			started = true;
+			int stress = i < analysis.tokenStresses.size()
+					? analysis.tokenStresses.get(i) : 0;
+			if (stress >= 4)
+				result.append('\'');
+			else if (stress >= 2)
+				result.append(',');
+			result.append(replaceGermanPhoneme(name));
+		}
+		return result.toString();
+	}
+
+	private static String replaceGermanPhoneme(String name) {
+		if (name == null)
+			return "";
+		switch (name) {
+		case ",":
+		case "@-":
+			return "";
+		case "W":
+			return "9";
+		case "3":
+			return "@r";
+		case "y":
+			return "Y";
+		case "A":
+		case "A:":
+			return "a:";
+		case "*":
+			return "r";
+		case "_!":
+		case "_|":
+			return "?";
+		case "OI":
+			return "OY";
+		case "Y:":
+			return "2:";
+		case "pF":
+			return "pf";
+		case "E2":
+			return "E";
+		default:
+			return name;
+		}
+	}
+
+	private static String decodeGermanString(String phonemes) {
 		if (phonemes == null)
 			return "";
 		String value = phonemes.replace("@-", "");
@@ -488,7 +564,9 @@ public final class LexiconProcessor {
 		int matched = 0;
 		int listxCount = 0;
 
+		// Pass 1 corrections, exactly as Lexicon_It(1) builds them.
 		List<String> pass1 = new ArrayList<>();
+		// Pass 2 translations/comparisons and alternate stress entries.
 		List<String> altEntries = new ArrayList<>();
 		StringBuilder errors = new StringBuilder();
 
@@ -529,8 +607,9 @@ public final class LexiconProcessor {
 				pass1.add(wordStem + " $" + stress2);
 			}
 
-			String compare1 = reduceOpenVowels(phon1.phonemes, false);
-			String compare2 = reduceOpenVowels(phon2.phonemes, false);
+			// Pass 2 reduces all [E]/[O] to [e]/[o] before comparing.
+			String compare1 = reduceOpenVowels(phon1.phonemes, true);
+			String compare2 = reduceOpenVowels(phon2.phonemes, true);
 			if (compare1.equals(compare2)) {
 				matched++;
 				String alt = null;
@@ -544,60 +623,68 @@ public final class LexiconProcessor {
 				}
 				if (alt != null)
 					altEntries.add(wordStem + alt);
+			} else if (compare1.equals(italianSecondPassPhonemes(compare2))) {
+				matched++;
 			} else {
-				if (compare1.equals(italianSecondPassPhonemes(compare2))) {
-					matched++;
-				} else {
-					int bytes = word.getBytes(StandardCharsets.UTF_8).length;
-					String errorWord = bytes < 8
-							? word + "\t\t" + accented + "\t"
-							: word + "\t" + accented + "\t";
-					errors.append(errorWord).append('\t').append(compare1)
-							.append('\t').append(compare2).append('\n');
-				}
+				int bytes = word.getBytes(StandardCharsets.UTF_8).length;
+				String errorWord = bytes < 8
+						? word + "\t\t" + accented + "\t"
+						: word + "\t" + accented;
+				errors.append(errorWord).append('\t').append(compare1)
+						.append('\t').append(compare2).append('\n');
 			}
 		}
 
-		// Pass 2: merge $alt / $alt2 entries into the pass 1 corrections.
+		// Pass 2 merges $alt / $alt2 entries into the pass 1 corrections.
 		List<String> merged = new ArrayList<>();
-		java.util.Set<String> seen = new java.util.HashSet<>();
-		for (String entry : pass1) {
-			String updated = entry;
-			String firstWord = entry.split("[ \\t]", 2)[0];
-			for (String alt : altEntries) {
-				String altWord = alt.substring(0, alt.lastIndexOf(' '));
-				if (altWord.equals(firstWord)) {
-					updated = entry + alt.substring(altWord.length());
-					break;
-				}
-			}
-			if (seen.add(updated)) {
-				merged.add(updated);
-				listxCount++;
-			}
-		}
 		for (String alt : altEntries) {
-			String altWord = alt.substring(0, alt.lastIndexOf(' '));
-			boolean found = false;
-			for (String entry : merged) {
-				if (entry.startsWith(altWord + " ") || entry.equals(altWord)) {
-					found = true;
+			int suffix = alt.lastIndexOf(' ');
+			String altWord = suffix > 0 ? alt.substring(0, suffix) : alt;
+			String altSuffix = suffix > 0 ? alt.substring(suffix) : "";
+			int found = -1;
+			int insertAt = merged.size();
+			for (int i = 0; i < merged.size(); i++) {
+				String entry = merged.get(i);
+				String entryWord = firstToken(entry);
+				if (entryWord.equals(altWord)) {
+					found = i;
 					break;
 				}
+				if (insertAt == merged.size() && entryWord.compareTo(altWord) > 0)
+					insertAt = i;
 			}
-			if (!found && seen.add(alt)) {
-				merged.add(alt);
-				listxCount++;
+			if (found >= 0) {
+				String updated = merged.get(found) + altSuffix;
+				if (!updated.equals(merged.get(found)))
+					merged.set(found, updated);
+			} else {
+				merged.add(insertAt, alt);
 			}
 		}
 
+		List<String> distinct = new ArrayList<>();
+		String previous = null;
+		for (String entry : merged) {
+			if (!entry.equals(previous)) {
+				distinct.add(entry);
+				listxCount++;
+				previous = entry;
+			}
+		}
 		StringBuilder listContent = new StringBuilder();
-		for (String entry : merged)
+		for (String entry : distinct)
 			listContent.append(entry).append('\n');
 		write(listx, listContent.toString());
 		write(errorFile, errors.toString());
 		return new Summary("Created file 'it_listx', entries=" + listxCount
 				+ "  errors=" + (count - matched) + "  total words=" + count, listx);
+	}
+
+	private static String firstToken(String entry) {
+		int i = 0;
+		while (i < entry.length() && !Character.isWhitespace(entry.charAt(i)))
+			i++;
+		return entry.substring(0, i);
 	}
 
 	private static void write(File file, String content) throws IOException {

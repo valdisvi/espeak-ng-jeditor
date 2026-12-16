@@ -54,6 +54,8 @@ public class GraphTest {
 		assertNotSame(source.peaks[1], copy.peaks[1]);
 		assertEquals(source.peaks[1].pkfreq, copy.peaks[1].pkfreq);
 		assertEquals(source.keyframe, copy.keyframe);
+		source.selected = true;
+		assertTrue(Graph.cloneFrame(source).selected);
 
 		copy.peaks[1].pkfreq = 999;
 		assertTrue("clone must not alias the source peak",
@@ -82,6 +84,35 @@ public class GraphTest {
 		destination.keyframe = true;
 		Graph.copyFramePeaks(source, destination);
 		assertFalse(destination.keyframe);
+	}
+
+	/** Interpolation replaces the selected frame's peaks from its neighbours. */
+	@Test
+	public void interpolateAdjacentOverwritesSelectedFrame() {
+		Frame prev = frameWithPeaks();
+		Frame curr = frameWithPeaks();
+		Frame next = frameWithPeaks();
+		for (int i = 0; i < 9; i++) {
+			prev.peaks[i].pkfreq = 100;
+			prev.peaks[i].pkheight = 100;
+			prev.peaks[i].pkwidth = 100;
+			prev.peaks[i].pkright = 100;
+			curr.peaks[i].pkfreq = 999;
+			curr.peaks[i].pkheight = 999;
+			curr.peaks[i].pkwidth = 999;
+			curr.peaks[i].pkright = 999;
+			next.peaks[i].pkfreq = 300;
+			next.peaks[i].pkheight = 300;
+			next.peaks[i].pkwidth = 300;
+			next.peaks[i].pkright = 300;
+		}
+		curr.keyframe = false;
+		Graph.interpolateAdjacent(prev, curr, next, 25);
+		assertEquals(150, curr.peaks[0].pkfreq);
+		assertEquals(150, curr.peaks[0].pkheight);
+		assertEquals(150, curr.peaks[0].pkwidth);
+		assertEquals(150, curr.peaks[0].pkright);
+		assertTrue(curr.keyframe);
 	}
 
 	private static Frame frameWithPeaks() {

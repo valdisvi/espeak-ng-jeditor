@@ -64,6 +64,11 @@ public class EventHandlers {
     public static Map<Command, File> getFolders() {
     	return folders;
     }
+
+    /** Root path containing espeak-ng-data, used by the native bridge. */
+    public String getDataPath() {
+        return dataPath;
+    }
     
 	/**
 	 * Constructor initializes 2 fileChoosers so that they would both remember
@@ -627,21 +632,47 @@ public class EventHandlers {
 	};
 	
 	ActionListener selectVoice = (ActionEvent a) -> {
+		File voicesDir = new File(dataPath, "espeak-ng-data/voices");
+		File start = new File(prefs.get("voiceDir", voicesDir.getAbsolutePath()));
+		if (!start.isDirectory())
+			start = voicesDir;
+		fileChooser = new JFileChooser(start);
+		fileChooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
 		if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-			prefs.put("", fileChooser.getSelectedFile().getParent());
-			logger.info(fileChooser.getName(fileChooser.getSelectedFile()));
+			File selected = fileChooser.getSelectedFile();
+			prefs.put("", selected.getParent());
+			prefs.put("voiceDir", selected.getParent());
+			String voiceId = selected.getName();
+			try {
+				String root = voicesDir.getCanonicalPath();
+				String path = selected.getCanonicalPath();
+				if (path.startsWith(root + File.separator))
+					voiceId = path.substring(root.length() + 1)
+							.replace(File.separatorChar, '/');
+			} catch (IOException e) {
+				logger.warn(e);
+			}
+			EspeakNg.setSelectedVoice(voiceId);
+			logger.info(selected.getName());
 		}
 	};
 
 
 	ActionListener selectVoiceVariant = new ActionListener() {
 		public void actionPerformed(ActionEvent a) {
-			fileChooser = new JFileChooser(prefs.get("", new File("../espeak-ng/espeak-ng-data/voices").getAbsolutePath()));
+			File variantsDir = new File(dataPath, "espeak-ng-data/voices/!v");
+			File start = new File(prefs.get("variantDir", variantsDir.getAbsolutePath()));
+			if (!start.isDirectory())
+				start = variantsDir;
+			fileChooser = new JFileChooser(start);
 			fileChooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
 			if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-				prefs.put("", fileChooser.getSelectedFile().getParent());
-				if(fileChooser.getName(fileChooser.getSelectedFile()).matches("[A-Za-z0-9]+"))
-					EspeakNg.setVoiceVariant(fileChooser.getName(fileChooser.getSelectedFile()));
+				File selected = fileChooser.getSelectedFile();
+				prefs.put("", selected.getParent());
+				prefs.put("variantDir", selected.getParent());
+				String variant = selected.getName();
+				if (variant.matches("[A-Za-z0-9_.-]+"))
+					EspeakNg.setVoiceVariant(variant);
 			}
 		}
 	};
@@ -751,11 +782,13 @@ public class EventHandlers {
 	};
 
 	ActionListener compileSampleRate = (ActionEvent e) -> {
-		String input = JOptionPane.showInputDialog(mainW,
-				"Compile phoneme data with a specified sample rate\nSample rate (5000 - 48000)",
-				"22050");
-		if (input == null)
+		Object inputValue = JOptionPane.showInputDialog(mainW,
+				"Sample rate\nResample (needs 'sox' program)\nRange: 5000 - 48000",
+				"Compile phoneme data with a specified sample rate",
+				JOptionPane.QUESTION_MESSAGE, null, null, "22050");
+		if (inputValue == null)
 			return;
+		String input = inputValue.toString();
 		try {
 			long rate = Long.parseLong(input.trim());
 			if (rate < 5000 || rate > 48000) {
@@ -1030,6 +1063,7 @@ public class EventHandlers {
 			JRadioButtonMenuItem item = new JRadioButtonMenuItem(id);
 			item.setName(id + "Voice");
 			item.putClientProperty("voiceId", id);
+			item.addActionListener(e -> EspeakNg.setSelectedVoice(null));
 			mainW.menuSelectVoice.add(item);
 			mainW.groupOfVoices.add(item);
 		}
@@ -1269,6 +1303,18 @@ public class EventHandlers {
 			});
 		}
 
+		// Klatt parameters (same order as espeakedit's FormantDlg)
+		MainWindow.spAV.addChangeListener((ChangeEvent ce) -> updateKlattParameter(0, MainWindow.spAV));
+		MainWindow.spFNZ.addChangeListener((ChangeEvent ce) -> updateKlattParameter(1, MainWindow.spFNZ));
+		MainWindow.spTilt.addChangeListener((ChangeEvent ce) -> updateKlattParameter(2, MainWindow.spTilt));
+		MainWindow.spAspr.addChangeListener((ChangeEvent ce) -> updateKlattParameter(3, MainWindow.spAspr));
+		MainWindow.spSkew.addChangeListener((ChangeEvent ce) -> updateKlattParameter(4, MainWindow.spSkew));
+		MainWindow.spkopen.addChangeListener((ChangeEvent ce) -> updateKlattParameter(5, MainWindow.spkopen));
+		MainWindow.spAVp.addChangeListener((ChangeEvent ce) -> updateKlattParameter(6, MainWindow.spAVp));
+		MainWindow.spFric.addChangeListener((ChangeEvent ce) -> updateKlattParameter(7, MainWindow.spFric));
+		MainWindow.spFricBP.addChangeListener((ChangeEvent ce) -> updateKlattParameter(8, MainWindow.spFricBP));
+		MainWindow.spTurb.addChangeListener((ChangeEvent ce) -> updateKlattParameter(9, MainWindow.spTurb));
+
 		// Frame length (mS to the next keyframe)
 		MainWindow.tfmS.addActionListener((ActionEvent ae) -> {
 			if (mainW.focusedFrame == null)
@@ -1317,6 +1363,18 @@ public class EventHandlers {
 		});
 	}
 	
+	private void updateKlattParameter(int index, JSpinner spinner) {
+		if (mainW.focusedFrame == null || mainW.focusedFrame.klatt_param == null
+				|| index < 0 || index >= mainW.focusedFrame.klatt_param.length)
+			return;
+		int value = ((Number) spinner.getValue()).intValue();
+		if (mainW.focusedFrame.klatt_param[index] != value) {
+			mainW.focusedFrame.klatt_param[index] = (short) value;
+			if (mainW.focusedPanel != null)
+				mainW.focusedPanel.repaint();
+		}
+	}
+
 	/**
 	 * Get method for file chooser
 	 * 

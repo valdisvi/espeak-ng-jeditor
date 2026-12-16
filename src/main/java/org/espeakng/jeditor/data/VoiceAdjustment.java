@@ -56,7 +56,7 @@ public class VoiceAdjustment {
 			String[] tokens = line.split("\\s+");
 			if (!"formant".equalsIgnoreCase(tokens[0]))
 				continue;
-			if (tokens.length < 2)
+			if (tokens.length < 3)
 				continue;
 
 			int formant;

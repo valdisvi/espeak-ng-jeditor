@@ -142,7 +142,7 @@ public final class DictionaryTools {
 		while (p < lineLen && (line.charAt(p) == ' ' || line.charAt(p) == '\t'))
 			p++;
 		if (p < lineLen && line.charAt(p) == '(') {
-			key.append(line.charAt(p++));
+			p++;
 			while (p < lineLen && p < pEnd && !isSpace(line.charAt(p)))
 				key.append(line.charAt(p++));
 		}
@@ -411,13 +411,23 @@ public final class DictionaryTools {
 			charsetName = "KOI8-R";
 			break;
 		case "bg":
+		case "mk":
 			charsetName = "ISO-8859-5";
 			break;
 		case "el":
 			charsetName = "ISO-8859-7";
 			break;
 		case "tr":
+		case "az":
+		case "ku":
 			charsetName = "ISO-8859-9";
+			break;
+		case "cy":
+			charsetName = "ISO-8859-14";
+			break;
+		case "eo":
+		case "mt":
+			charsetName = "ISO-8859-3";
 			break;
 		case "pl":
 		case "cs":
@@ -430,6 +440,7 @@ public final class DictionaryTools {
 		case "sl":
 			charsetName = "ISO-8859-2";
 			break;
+		case "la":
 		case "lv":
 		case "lt":
 		case "et":

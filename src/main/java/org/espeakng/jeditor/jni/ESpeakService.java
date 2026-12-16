@@ -438,13 +438,26 @@ public class ESpeakService {
 		return status == 0;
 	}
 
+	private static final boolean NATIVE_LIBRARY_LOADED;
+
+	/** Whether libespeakservice.so was loaded successfully. */
+	public static boolean isNativeLibraryLoaded() {
+		return NATIVE_LIBRARY_LOADED;
+	}
+
 	static {
+		boolean loaded = false;
+		String libraryPath = System.getProperty("user.dir")
+				+ "/.lib/libespeakservice.so";
 		try {
-			System.load(System.getProperty("user.dir") + "/.lib/libespeakservice.so");
-		} catch (UnsatisfiedLinkError e) {
-			logger.warn(e);
-			System.exit(1);
+			System.load(libraryPath);
+			loaded = true;
+		} catch (UnsatisfiedLinkError | SecurityException e) {
+			logger.error("Could not load native library " + libraryPath
+					+ ". Native synthesis and file conversion will be unavailable; "
+					+ "check that the library was built and is readable.", e);
 		}
+		NATIVE_LIBRARY_LOADED = loaded;
 	}
 	/**  
 	 * 
