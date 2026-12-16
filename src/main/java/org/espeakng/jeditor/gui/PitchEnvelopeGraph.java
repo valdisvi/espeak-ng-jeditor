@@ -14,9 +14,9 @@ import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
-import org.espeakng.jeditor.data.Graph;
-import org.espeakng.jeditor.data.Phoneme;
-import org.espeakng.jeditor.data.PitchEnvelopeSupport;
+import org.espeakng.jeditor.data.SpectDisplay;
+import org.espeakng.jeditor.data.SpectSeqModel;
+import org.espeakng.jeditor.data.Pitchenv;
 import org.espeakng.jeditor.jni.PitchEnvelope;
 
 /**
@@ -36,7 +36,7 @@ public class PitchEnvelopeGraph extends JPanel {
 
 	private final JComboBox<String> modeCombo;
 	private final EnvelopeCanvas canvas;
-	private Phoneme phoneme;
+	private SpectSeqModel phoneme;
 	private boolean updatingMode;
 
 	public PitchEnvelopeGraph() {
@@ -77,7 +77,7 @@ public class PitchEnvelopeGraph extends JPanel {
 		add(canvas, BorderLayout.CENTER);
 	}
 
-	public void setPhoneme(Phoneme phoneme) {
+	public void setPhoneme(SpectSeqModel phoneme) {
 		this.phoneme = phoneme;
 		if (phoneme != null) {
 			updatingMode = true;
@@ -88,7 +88,7 @@ public class PitchEnvelopeGraph extends JPanel {
 		canvas.repaint();
 	}
 
-	public Phoneme getPhoneme() {
+	public SpectSeqModel getPhoneme() {
 		return phoneme;
 	}
 
@@ -113,11 +113,11 @@ public class PitchEnvelopeGraph extends JPanel {
 			return;
 		PitchEnvelope envelope = phoneme.getPitchEnvelope();
 		if (MODE_STANDARD.equals(mode))
-			PitchEnvelopeSupport.setStandard(envelope);
+			Pitchenv.setStandard(envelope);
 		else if (MODE_MONOTONE.equals(mode))
-			PitchEnvelopeSupport.setMonotone(envelope);
+			Pitchenv.setMonotone(envelope);
 		else
-			phoneme.resetPitchEnvelopeFromSpectrum();
+			phoneme.makePitchenv();
 		canvas.repaint();
 	}
 
@@ -137,8 +137,8 @@ public class PitchEnvelopeGraph extends JPanel {
 	private void selectFrameAt(int x) {
 		if (phoneme == null)
 			return;
-		Graph graph = phoneme.getGraph();
-		java.util.ArrayList<org.espeakng.jeditor.data.Frame> frames = phoneme.getFrameList();
+		SpectDisplay graph = phoneme.getSpectDisplay();
+		java.util.ArrayList<org.espeakng.jeditor.data.SpectFrameModel> frames = phoneme.getFrameList();
 		if (graph == null || frames == null || frames.isEmpty())
 			return;
 		int width = Math.max(canvas.getWidth(), 1);

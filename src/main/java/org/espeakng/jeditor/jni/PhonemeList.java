@@ -3,7 +3,7 @@ package org.espeakng.jeditor.jni;
 /** 
  * @author Andrejs Freiss 29.08.19
  * 
- * This is how Phoneme List looks like in espeak-ng C ../synthesize.h
+ * This is how SpectSeqModel List looks like in espeak-ng C ../synthesize.h
  * 
  * typedef struct {
 	// The first section is a copy of PHONEME_LIST2

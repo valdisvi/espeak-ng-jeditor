@@ -77,20 +77,20 @@ This is the class which responds for graphical displaying of opened phoneme.
  *
  */          
 
-public class Graph {
+public class SpectDisplay {
 
-	private static final Logger logger = Logger.getLogger(Graph.class);
+	private static final Logger logger = Logger.getLogger(SpectDisplay.class);
 
 	static int harm_sqrt_n = 0;
 
 	private JTabbedPane tabbedPaneGraphs;
 	private SpectrumGraph panelSpectrumGraph;
 	private String fileName;
-	private Phoneme phoneme;
+	private SpectSeqModel phoneme;
 	private JPanel filePanel;
 	private JScrollPane scrollPane;
 	private double zoomAdjust = 1.1;
-	private Map<JPanel, Frame> mapPanels; // each JPanel corresponds to a Frame
+	private Map<JPanel, SpectFrameModel> mapPanels; // each JPanel corresponds to a SpectFrameModel
 	Color[] colors = { new Color(255, 0, 0), new Color(255, 128, 0),
 			new Color(255, 225, 0), new Color(0, 225, 0),
 			new Color(0, 255, 255), new Color(255, 0, 255),
@@ -115,8 +115,8 @@ public class Graph {
 			3, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
 			0, 0 };
 	private int sel_peak = 0;
-	private ArrayList<Frame> selectedFrames = new ArrayList<Frame>();
-	private ArrayList<Frame> copyFrames = new ArrayList<Frame>();
+	private ArrayList<SpectFrameModel> selectedFrames = new ArrayList<SpectFrameModel>();
+	private ArrayList<SpectFrameModel> copyFrames = new ArrayList<SpectFrameModel>();
 	int max_x = 0;
 	double max_y = 0;
 	boolean gridEnable = true;
@@ -130,7 +130,7 @@ public class Graph {
 	 * @param frameList
 	 */
 
-	public Graph(String fileName, ArrayList<Frame> frameList) {
+	public SpectDisplay(String fileName, ArrayList<SpectFrameModel> frameList) {
 		this(fileName, frameList, null);
 	}
 
@@ -138,7 +138,7 @@ public class Graph {
 	 * @param phoneme the phoneme which owns this graph; used to play the
 	 *                edited spectral sequence instead of the compiled one
 	 */
-	public Graph(String fileName, ArrayList<Frame> frameList, Phoneme phoneme) {
+	public SpectDisplay(String fileName, ArrayList<SpectFrameModel> frameList, SpectSeqModel phoneme) {
 
 		this.phoneme = phoneme;
 		this.fileName = fileName;
@@ -161,7 +161,7 @@ public class Graph {
 
 		// for correct order i use LinkedHashMap, because hashMap not guarantee
 		// the insertion order.
-		mapPanels = new LinkedHashMap<JPanel, Frame>();
+		mapPanels = new LinkedHashMap<JPanel, SpectFrameModel>();
 
 		tabbedPaneGraphs.addTab(fileName, null, scrollPane, null);
 		tabbedPaneGraphs.setSelectedComponent(scrollPane);
@@ -172,14 +172,14 @@ public class Graph {
 		MainWindow.getMainWindow().spectrumGraphList.put(fileName, panelSpectrumGraph);
 		MainWindow.lastThing = panelSpectrumGraph;
 		MainWindow.getMainWindow().panel_Spect.add(panelSpectrumGraph).repaint();
-		ShowFrames(frameList, filePanel, mapPanels);
+		showFrames(frameList, filePanel, mapPanels);
 		
 	}
 
 	class Draw extends JPanel {
 		private static final long serialVersionUID = 8024106473514135068L;
 		
-		public Frame currentFrame;
+		public SpectFrameModel currentFrame;
 		int frame_width;
 		double scalex;
 		int pt;
@@ -197,7 +197,7 @@ public class Graph {
 		double max_x;
 		boolean bass_reduction;
 
-		public Draw(Frame currentFrame, int keyframeWidth) {
+		public Draw(SpectFrameModel currentFrame, int keyframeWidth) {
 			this.currentFrame = currentFrame;
 			// keyframeWidth =
 
@@ -211,7 +211,7 @@ public class Graph {
 			dx = currentFrame.dx;
 			nx = currentFrame.nx;
 			spect = currentFrame.spect_data;
-			bass_reduction = Frame.bass_reduction;
+			bass_reduction = SpectFrameModel.bass_reduction;
 
 		}
 
@@ -276,7 +276,7 @@ public class Graph {
 				if (currentFrame.markers[j]) {
 					g.setColor(colors[j]);
 					g.fillRect(rectPosX, rectPosY, rectPosY, rectPosY);
-					// if zoom
+					// if onZoom
 					if ((double) keyframeWidth / 600 > 1.0) {
 						g.setColor(Color.GREEN);
 						g.drawString("" + j, rectPosX + 2, rectPosY
@@ -322,7 +322,7 @@ public class Graph {
 					x1 = x0 + xinc;
 					y1 = keyframeHeight
 							- (int) (SpectTilt(spect[pt], (int) (pt * dx),
-									Frame.bass_reduction) * scaley);
+									SpectFrameModel.bass_reduction) * scaley);
 					g.drawLine(((int) x0), y0, ((int) x1), y1);
 					x0 = x1;
 					y0 = y1;
@@ -423,7 +423,7 @@ public class Graph {
 		}
 	}
 
-	public JScrollPane getjPanelOfGraph() {
+	public JScrollPane getScrollPane() {
 		return scrollPane;
 	}
 
@@ -457,19 +457,19 @@ public class Graph {
 	 * when none is selected. Switching back to a phoneme tab therefore keeps
 	 * the frame the user was editing, like SpectDisplay::OnActivate().
 	 */
-	public void loadFirstFrame() {
+	public void selectFirstFrame() {
 		if (mapPanels.isEmpty())
 			return;
-		for (Map.Entry<JPanel, Frame> entry : mapPanels.entrySet()) {
+		for (Map.Entry<JPanel, SpectFrameModel> entry : mapPanels.entrySet()) {
 			if (entry.getValue().selected) {
 				entry.getKey().requestFocus();
 				showFrameValues(entry.getKey());
 				return;
 			}
 		}
-		Map.Entry<JPanel, Frame> entry = mapPanels.entrySet().iterator().next();
+		Map.Entry<JPanel, SpectFrameModel> entry = mapPanels.entrySet().iterator().next();
 		entry.getKey().requestFocus();
-		loadFrame(entry.getKey());
+		refreshFrame(entry.getKey());
 	}
 
 	/**
@@ -481,9 +481,9 @@ public class Graph {
 	 * @param plus  whether this frame's own length adjustment is included
 	 * @return length in milliseconds
 	 */
-	public float getFrameLength(Frame frame, boolean plus) {
-		ArrayList<Frame> frames = new ArrayList<Frame>(mapPanels.values());
-		return Phoneme.getFrameLength(frames, frames.indexOf(frame), plus);
+	public float getFrameLength(SpectFrameModel frame, boolean plus) {
+		ArrayList<SpectFrameModel> frames = new ArrayList<SpectFrameModel>(mapPanels.values());
+		return SpectSeqModel.getFrameLength(frames, frames.indexOf(frame), plus);
 	}
 
 	/**
@@ -494,22 +494,22 @@ public class Graph {
 	 * @param frame    frame being edited
 	 * @param lengthMs requested length in milliseconds
 	 */
-	public void setFrameLength(Frame frame, int lengthMs) {
+	public void setFrameLength(SpectFrameModel frame, int lengthMs) {
 		if (frame == null)
 			return;
 		frame.length_adjust = (float) (lengthMs - getFrameLength(frame, false));
 	}
 
-	public void loadFrame(JPanel currentPanel) {
+	public void refreshFrame(JPanel currentPanel) {
 
-		Frame frameToLoad = mapPanels.get(currentPanel);
+		SpectFrameModel frameToLoad = mapPanels.get(currentPanel);
 		if (frameToLoad == null)
 			return;
 		frameToLoad.selected = true;
 		selectedFrames.clear();
 		selectedFrames.add(frameToLoad);
 
-		for (Map.Entry<JPanel, Frame> entry : mapPanels.entrySet()) {
+		for (Map.Entry<JPanel, SpectFrameModel> entry : mapPanels.entrySet()) {
 			if (!entry.getValue().equals(frameToLoad)) {
 				Border raisedbevel = BorderFactory.createRaisedBevelBorder();
 				Border loweredbevel = BorderFactory.createLoweredBevelBorder();
@@ -529,7 +529,7 @@ public class Graph {
 	 * when the frame list is redrawn while preserving a multi-selection.
 	 */
 	private void showFrameValues(JPanel currentPanel) {
-		Frame frameToLoad = mapPanels.get(currentPanel);
+		SpectFrameModel frameToLoad = mapPanels.get(currentPanel);
 		if (frameToLoad == null)
 			return;
 		currentPanel.requestFocus();
@@ -611,7 +611,7 @@ public class Graph {
 
 		final String voice = language;
 		final String dataPath = configuredDataPath();
-		final Phoneme source = phoneme;
+		final SpectSeqModel source = phoneme;
 
 		Thread playback;
 		if (source != null) {
@@ -636,8 +636,8 @@ public class Graph {
 	 * Returns the frames in display order. This is the order the reference
 	 * editor uses for keyframe navigation and interpolation.
 	 */
-	private ArrayList<Frame> displayedFrames() {
-		return new ArrayList<Frame>(mapPanels.values());
+	private ArrayList<SpectFrameModel> displayedFrames() {
+		return new ArrayList<SpectFrameModel>(mapPanels.values());
 	}
 
 	private int panelIndex(JPanel panel) {
@@ -662,7 +662,7 @@ public class Graph {
 	 * and the times of the following frames to make room, matching
 	 * {@code SpectSeq::ClipboardInsert()} (SHIFT+CTRL+V).
 	 */
-	private void insertClipboardFrames(ArrayList<Frame> frames, int index) {
+	private void insertClipboardFrames(ArrayList<SpectFrameModel> frames, int index) {
 		if (copyFrames.isEmpty())
 			return;
 
@@ -675,9 +675,9 @@ public class Graph {
 				: (frames.isEmpty() ? 0f
 						: (float) frames.get(frames.size() - 1).time);
 		float timeInc = 0f;
-		ArrayList<Frame> inserted = new ArrayList<Frame>();
-		for (Frame source : copyFrames) {
-			Frame copy = cloneFrame(source);
+		ArrayList<SpectFrameModel> inserted = new ArrayList<SpectFrameModel>();
+		for (SpectFrameModel source : copyFrames) {
+			SpectFrameModel copy = cloneFrame(source);
 			copy.time = source.time + (baseTime - timeOffset);
 			timeInc = (float) (copy.time - baseTime)
 					+ (float) (copy.length / 1000.0);
@@ -686,7 +686,7 @@ public class Graph {
 		for (int i = insertAt; i < frames.size(); i++)
 			frames.get(i).time += timeInc;
 		frames.addAll(insertAt, inserted);
-		ShowFrames(frames, filePanel, mapPanels);
+		showFrames(frames, filePanel, mapPanels);
 		loadFrameAt(insertAt);
 	}
 
@@ -698,8 +698,8 @@ public class Graph {
 	 * @param target    frame which receives the peaks
 	 * @param direction -1 for the previous keyframe, +1 for the next one
 	 */
-	void copyPeaksFromAdjacentKeyframe(JPanel target, int direction) {
-		Frame destination = mapPanels.get(target);
+	void copyDown(JPanel target, int direction) {
+		SpectFrameModel destination = mapPanels.get(target);
 		if (destination == null)
 			return;
 
@@ -709,11 +709,11 @@ public class Graph {
 			return;
 
 		for (int i = index + direction; i >= 0 && i < panels.size(); i += direction) {
-			Frame source = mapPanels.get(panels.get(i));
+			SpectFrameModel source = mapPanels.get(panels.get(i));
 			if (source != null && source.keyframe) {
-				copyFramePeaks(source, destination);
+				copyPeaks(source, destination);
 				destination.keyframe = true;
-				loadFrame(target);
+				refreshFrame(target);
 				repaintAllFrames();
 				return;
 			}
@@ -724,7 +724,7 @@ public class Graph {
 	 * Zeroes all peaks of a frame and clears its keyframe flag, matching
 	 * {@code SpectFrame::ZeroPeaks()} (CTRL+Z).
 	 */
-	void zeroPeaks(Frame frame) {
+	void zeroPeaks(SpectFrameModel frame) {
 		if (frame == null)
 			return;
 		if (frame.peaks != null) {
@@ -743,9 +743,9 @@ public class Graph {
 	 * are still treated as non-keyframes while the interpolation is displayed.
 	 */
 	void interpolatePeaks(boolean show) {
-		ArrayList<Frame> frames = displayedFrames();
+		ArrayList<SpectFrameModel> frames = displayedFrames();
 		if (!show) {
-			for (Frame frame : frames) {
+			for (SpectFrameModel frame : frames) {
 				if (!frame.keyframe)
 					zeroPeaks(frame);
 			}
@@ -759,17 +759,17 @@ public class Graph {
 			double previousTime = 0;
 
 			for (int i = 0; i < frames.size(); i++) {
-				Frame current = frames.get(i);
+				SpectFrameModel current = frames.get(i);
 				if (!current.keyframe
 						|| current.peaks == null
 						|| current.peaks[peak] == null)
 					continue;
 
 				if (previousIndex >= 0) {
-					Frame previous = frames.get(previousIndex);
+					SpectFrameModel previous = frames.get(previousIndex);
 					double interval = current.time - previousTime;
 					for (int j = previousIndex + 1; j < i; j++) {
-						Frame middle = frames.get(j);
+						SpectFrameModel middle = frames.get(j);
 						if (middle.peaks == null
 								|| middle.peaks[peak] == null)
 							continue;
@@ -801,7 +801,7 @@ public class Graph {
 	 * Copies peaks, Klatt parameters and the keyframe flag from one frame to
 	 * another, following {@code SpectFrame::CopyPeaks()}.
 	 */
-	static void copyFramePeaks(Frame source, Frame destination) {
+	static void copyPeaks(SpectFrameModel source, SpectFrameModel destination) {
 		if (source == null || destination == null)
 			return;
 
@@ -835,8 +835,8 @@ public class Graph {
 	 * Creates a deep copy of a frame, so clipboard operations do not alias the
 	 * frames still displayed in the graph.
 	 */
-	static Frame cloneFrame(Frame source) {
-		Frame copy = new Frame();
+	static SpectFrameModel cloneFrame(SpectFrameModel source) {
+		SpectFrameModel copy = new SpectFrameModel();
 		if (source == null)
 			return copy;
 
@@ -888,7 +888,7 @@ public class Graph {
 		for (JPanel panel : mapPanels.keySet()) {
 			if (i == index) {
 				panel.requestFocus();
-				loadFrame(panel);
+				refreshFrame(panel);
 				return;
 			}
 			i++;
@@ -915,8 +915,8 @@ public class Graph {
 	 * {@code SpectFrame::MakeWaveF(0, ...)} (F1). The frame is wrapped in a
 	 * one-frame sequence so the existing native synthesiser can play it.
 	 */
-	private void playSelectedFrame(JPanel panel) {
-		Frame frame = mapPanels.get(panel);
+	private void playChild(JPanel panel) {
+		SpectFrameModel frame = mapPanels.get(panel);
 		if (phoneme == null || frame == null) {
 			playCurrentPhoneme();
 			return;
@@ -925,7 +925,7 @@ public class Graph {
 		phoneme.prepareForPlayback();
 
 		SpectFrame spectFrame = new SpectFrame();
-		Phoneme.syncFrame(frame, spectFrame);
+		SpectSeqModel.syncFrame(frame, spectFrame);
 		spectFrame.keyframe = 1;
 
 		SpectSeq single = new SpectSeq();
@@ -963,13 +963,13 @@ public class Graph {
 	 * like the reference editor's CTRL+I menu item.
 	 */
 	private void interpolateCurrent(JPanel panel) {
-		Frame target = mapPanels.get(panel);
+		SpectFrameModel target = mapPanels.get(panel);
 		if (target == null)
 			return;
-		ArrayList<Frame> frames = displayedFrames();
+		ArrayList<SpectFrameModel> frames = displayedFrames();
 		int index = frames.indexOf(target);
-		Frame previous = null;
-		Frame next = null;
+		SpectFrameModel previous = null;
+		SpectFrameModel next = null;
 		for (int i = index - 1; i >= 0; i--) {
 			if (frames.get(i).keyframe) {
 				previous = frames.get(i);
@@ -997,7 +997,7 @@ public class Graph {
 		try {
 			int percentage = Integer.parseInt(input.trim());
 			interpolateAdjacent(previous, target, next, percentage);
-			loadFrame(panel);
+			refreshFrame(panel);
 			repaintAllFrames();
 		} catch (NumberFormatException e) {
 			JOptionPane.showMessageDialog(null, "Please enter a number");
@@ -1008,18 +1008,18 @@ public class Graph {
 	 * Builds the right-click menu that mirrors espeakedit's "Spect" popup.
 	 */
 	private void showSpectPopup(final JPanel panel, int x, int y) {
-		Frame frame = mapPanels.get(panel);
+		SpectFrameModel frame = mapPanels.get(panel);
 		if (frame == null)
 			return;
 
 		JPopupMenu popup = new JPopupMenu();
 
 		JMenuItem copyDown = new JMenuItem("Copy Peaks Down\tCTRL+D");
-		copyDown.addActionListener(a -> copyPeaksFromAdjacentKeyframe(panel, -1));
+		copyDown.addActionListener(a -> copyDown(panel, -1));
 		popup.add(copyDown);
 
 		JMenuItem copyUp = new JMenuItem("Copy Peaks Up\tSHIFT+CTRL+D");
-		copyUp.addActionListener(a -> copyPeaksFromAdjacentKeyframe(panel, 1));
+		copyUp.addActionListener(a -> copyDown(panel, 1));
 		popup.add(copyUp);
 
 		JMenuItem grid = new JMenuItem("Grid (toggle)\tCTRL+G");
@@ -1072,7 +1072,7 @@ public class Graph {
 		JMenuItem zero = new JMenuItem("Zero Peaks\tCTRL+Z");
 		zero.addActionListener(a -> {
 			zeroPeaks(frame);
-			loadFrame(panel);
+			refreshFrame(panel);
 			repaintAllFrames();
 		});
 		popup.add(zero);
@@ -1096,13 +1096,13 @@ public class Graph {
 
 		JMenuItem applyVoice = new JMenuItem(
 				"Apply the formant adjustments from a voice file\tF10");
-		applyVoice.addActionListener(a -> applyVoiceAdjustments(panel));
+		applyVoice.addActionListener(a -> applyVoiceMods(panel));
 		popup.add(applyVoice);
 
 		popup.addSeparator();
 
-		JMenuItem playSelected = new JMenuItem("Play Selected Frame\tF1");
-		playSelected.addActionListener(a -> playSelectedFrame(panel));
+		JMenuItem playSelected = new JMenuItem("Play Selected SpectFrameModel\tF1");
+		playSelected.addActionListener(a -> playChild(panel));
 		popup.add(playSelected);
 
 		JMenuItem playAll = new JMenuItem("Play All\tF2");
@@ -1121,13 +1121,13 @@ public class Graph {
 	 * {@code SpectFrame::MakeWaveF(1, ...)}.
 	 */
 	private void playSelectedSpectrum(JPanel panel) {
-		Frame frame = mapPanels.get(panel);
+		SpectFrameModel frame = mapPanels.get(panel);
 		if (frame == null)
 			return;
 		int duration = 0;
 		if (phoneme != null && phoneme.spect != null)
 			duration = phoneme.spect.duration;
-		final byte[] wav = SpectrumSynthesizer.synthesizeSpectrumFrame(frame,
+		final byte[] wav = MakeWave.makeWaveF(frame,
 				duration);
 		if (wav == null) {
 			JOptionPane.showMessageDialog(panel,
@@ -1144,8 +1144,8 @@ public class Graph {
 	 * Applies the formant adjustments of the voice file selected in
 	 * Options -&gt; Set paths to the current frame (F10).
 	 */
-	private void applyVoiceAdjustments(JPanel panel) {
-		Frame frame = mapPanels.get(panel);
+	private void applyVoiceMods(JPanel panel) {
+		SpectFrameModel frame = mapPanels.get(panel);
 		if (frame == null)
 			return;
 		File voiceFile = EventHandlers.getFolders().get(Command.VOICE_FILE);
@@ -1154,9 +1154,9 @@ public class Graph {
 			return;
 		}
 		try {
-			VoiceAdjustment adjustment = VoiceAdjustment.load(voiceFile);
-			adjustment.apply(frame);
-			loadFrame(panel);
+			VoiceFormant adjustment = VoiceFormant.loadVoice(voiceFile);
+			adjustment.applyVoiceMods(frame);
+			refreshFrame(panel);
 			repaintAllFrames();
 		} catch (java.io.IOException e) {
 			logger.warn("Can't read voice: " + voiceFile.getAbsolutePath(), e);
@@ -1194,7 +1194,7 @@ public class Graph {
 
 			}
 
-			Frame frameToLoad = mapPanels.get(curr);
+			SpectFrameModel frameToLoad = mapPanels.get(curr);
 
 			boolean shift = ke.isShiftDown();
 			boolean control = ke.isControlDown();
@@ -1216,7 +1216,7 @@ public class Graph {
 				}
 				frameToLoad.peaks[sel_peak].pkfreq = freq;
 				adjustPeaks(frameToLoad, sel_peak, 1);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.repaint();
 				curr.validate();
 				break;
@@ -1229,7 +1229,7 @@ public class Graph {
 				}
 				frameToLoad.peaks[sel_peak].pkfreq = freq;
 				adjustPeaks(frameToLoad, sel_peak, -1);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1242,7 +1242,7 @@ public class Graph {
 				}
 				frameToLoad.peaks[sel_peak].pkheight = height;
 				frameToLoad.keyframe = true;
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1253,12 +1253,12 @@ public class Graph {
 				if (height <= 0) {
 					height = 0;
 					frameToLoad.peaks[sel_peak].pkheight = height;
-					frameToLoad.keyframe = Phoneme
+					frameToLoad.keyframe = SpectSeqModel
 							.isKeyframe(frameToLoad.peaks);
 				} else {
 					frameToLoad.peaks[sel_peak].pkheight = height;
 				}
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1278,7 +1278,7 @@ public class Graph {
 					peak.pkwidth += 10;
 				}
 				clampPeakWidth(peak);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1298,7 +1298,7 @@ public class Graph {
 					peak.pkright -= 10;
 				}
 				clampPeakWidth(peak);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1308,7 +1308,7 @@ public class Graph {
 				peak.pkright -= 2;
 				peak.pkwidth -= 2;
 				clampPeakWidth(peak);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1318,7 +1318,7 @@ public class Graph {
 				peak.pkright += 2;
 				peak.pkwidth += 2;
 				clampPeakWidth(peak);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1328,7 +1328,7 @@ public class Graph {
 				Peak_t peak = frameToLoad.peaks[sel_peak];
 				peak.pkright -= 10;
 				clampPeakWidth(peak);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1337,7 +1337,7 @@ public class Graph {
 				Peak_t peak = frameToLoad.peaks[sel_peak];
 				peak.pkright += 10;
 				clampPeakWidth(peak);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
@@ -1349,13 +1349,13 @@ public class Graph {
 				peak.pkright = (short) (i / 2);
 				peak.pkwidth = (short) (i / 2);
 				clampPeakWidth(peak);
-				loadFrame(curr);
+				refreshFrame(curr);
 				curr.validate();
 				curr.repaint();
 				break;
 			}
 			case KeyEvent.VK_F1: { // play just the selected keyframe
-				playSelectedFrame(curr);
+				playChild(curr);
 				break;
 			}
 			case KeyEvent.VK_F2: { // replay the phoneme represented by this keyframe sequence
@@ -1367,12 +1367,12 @@ public class Graph {
 				break;
 			}
 			case KeyEvent.VK_F10: { // apply formant adjustments from voice file
-				applyVoiceAdjustments(curr);
+				applyVoiceMods(curr);
 				break;
 			}
 			case KeyEvent.VK_PAGE_UP: { // previous frame
 				prev.requestFocus();
-				loadFrame(prev);
+				refreshFrame(prev);
 				for (Iterator<JPanel> i = mapPanels.keySet().iterator(); i
 						.hasNext();) {
 					JPanel element = i.next();
@@ -1385,7 +1385,7 @@ public class Graph {
 			}
 			case KeyEvent.VK_PAGE_DOWN: { // next frame
 				next.requestFocus();
-				loadFrame(next);
+				refreshFrame(next);
 
 				for (Iterator<JPanel> i = mapPanels.keySet().iterator(); i
 						.hasNext();) {
@@ -1444,8 +1444,8 @@ public class Graph {
 					break;
 				}
 				case KeyEvent.VK_C: { // CTRL-C
-					ArrayList<Frame> copied = new ArrayList<Frame>();
-					for (Frame frame : mapPanels.values()) {
+					ArrayList<SpectFrameModel> copied = new ArrayList<SpectFrameModel>();
+					for (SpectFrameModel frame : mapPanels.values()) {
 						if (frame.selected)
 							copied.add(cloneFrame(frame));
 					}
@@ -1456,9 +1456,9 @@ public class Graph {
 					break;
 				}
 				case KeyEvent.VK_X: { // CTRL-X
-					ArrayList<Frame> remaining = new ArrayList<Frame>();
-					ArrayList<Frame> removed = new ArrayList<Frame>();
-					for (Frame frame : mapPanels.values()) {
+					ArrayList<SpectFrameModel> remaining = new ArrayList<SpectFrameModel>();
+					ArrayList<SpectFrameModel> removed = new ArrayList<SpectFrameModel>();
+					for (SpectFrameModel frame : mapPanels.values()) {
 						if (frame.selected)
 							removed.add(frame);
 						else
@@ -1467,9 +1467,9 @@ public class Graph {
 
 					if (!removed.isEmpty()) {
 						copyFrames.clear();
-						for (Frame frame : removed)
+						for (SpectFrameModel frame : removed)
 							copyFrames.add(cloneFrame(frame));
-						ShowFrames(remaining, filePanel, mapPanels);
+						showFrames(remaining, filePanel, mapPanels);
 					}
 					break;
 				}
@@ -1477,7 +1477,7 @@ public class Graph {
 					if (copyFrames.isEmpty())
 						break;
 
-					ArrayList<Frame> frames = displayedFrames();
+					ArrayList<SpectFrameModel> frames = displayedFrames();
 					int index = panelIndex(curr);
 					if (index < 0)
 						index = frames.size();
@@ -1487,16 +1487,16 @@ public class Graph {
 					} else {
 						for (int i = 0; i < copyFrames.size()
 								&& index + i < frames.size(); i++) {
-							copyFramePeaks(copyFrames.get(i),
+							copyPeaks(copyFrames.get(i),
 									frames.get(index + i));
 						}
-						ShowFrames(frames, filePanel, mapPanels);
+						showFrames(frames, filePanel, mapPanels);
 						loadFrameAt(index);
 					}
 					break;
 				}
 				case KeyEvent.VK_D: { // CTRL-D / SHIFT+CTRL-D copy peaks
-					copyPeaksFromAdjacentKeyframe(curr, shift ? 1 : -1);
+					copyDown(curr, shift ? 1 : -1);
 					break;
 				}
 				case KeyEvent.VK_Q: { // CTRL-Q show, SHIFT+CTRL-Q hide interpolation
@@ -1505,7 +1505,7 @@ public class Graph {
 				}
 				case KeyEvent.VK_Z: { // CTRL-Z zero all peaks of the frame
 					zeroPeaks(frameToLoad);
-					loadFrame(curr);
+					refreshFrame(curr);
 					curr.repaint();
 					curr.revalidate();
 					break;
@@ -1516,13 +1516,13 @@ public class Graph {
 				}
 				case KeyEvent.VK_B: { // CTRL-B
 
-					if (Frame.bass_reduction) {
-						Frame.bass_reduction = false;
+					if (SpectFrameModel.bass_reduction) {
+						SpectFrameModel.bass_reduction = false;
 					} else {
-						Frame.bass_reduction = true;
+						SpectFrameModel.bass_reduction = true;
 						;
 					}
-					loadFrame(curr);
+					refreshFrame(curr);
 					curr.repaint();
 					curr.revalidate();
 					break;
@@ -1533,7 +1533,7 @@ public class Graph {
 					} else {
 						gridEnable = true;
 					}
-					loadFrame(curr);
+					refreshFrame(curr);
 					curr.repaint();
 					curr.revalidate();
 					break;
@@ -1553,15 +1553,15 @@ public class Graph {
 					} else {
 						mapPanels.get(curr).markers[inputValue] = true;
 					}
-					loadFrame(curr);
+					refreshFrame(curr);
 					curr.repaint();
 					curr.revalidate();
 					break;
 				}
 				case KeyEvent.VK_M: { // CTRL-M toggles the first (vowel centre) marker
-					Frame frame = mapPanels.get(curr);
+					SpectFrameModel frame = mapPanels.get(curr);
 					frame.markers[1] = !frame.markers[1];
-					loadFrame(curr);
+					refreshFrame(curr);
 					curr.repaint();
 					curr.revalidate();
 					break;
@@ -1569,9 +1569,9 @@ public class Graph {
 				case KeyEvent.VK_S: { // CTRL-S
 					Component selected = MainWindow.tabbedPaneGraphs.getSelectedComponent();
 					if (selected instanceof JScrollPane) {
-						Phoneme temp = PhonemeLoad.getSelectedPhoneme((JScrollPane) selected);
+						SpectSeqModel temp = SpectSeqLoad.getSelectedSpectSeq((JScrollPane) selected);
 						if (temp != null)
-							PhonemeSave.saveToDirectory(temp, new File(temp.path));
+							SpectSeqSave.save(temp, new File(temp.path));
 					}
 					break;
 				}
@@ -1599,8 +1599,8 @@ public class Graph {
  	but nearby it. Thats why it show all graphs, but not scrolling inside the tab pane. 
 	 */
 
-	public void ShowFrames(ArrayList<Frame> frames,
-			final JPanel filePanel2, final Map<JPanel, Frame> mapPanels) {
+	public void showFrames(ArrayList<SpectFrameModel> frames,
+			final JPanel filePanel2, final Map<JPanel, SpectFrameModel> mapPanels) {
 		filePanel2.removeAll();
 		mapPanels.clear();
 		Dimension size = new Dimension();
@@ -1608,7 +1608,7 @@ public class Graph {
 		if (!frames.isEmpty()) {
 			for (int i = 0; i < frames.size(); i++) {
 
-				Frame currentFrame = frames.get(i);
+				SpectFrameModel currentFrame = frames.get(i);
 				if (max_x < currentFrame.max_x)
 					max_x = currentFrame.max_x;
 				max_y = currentFrame.max_y;
@@ -1633,7 +1633,7 @@ public class Graph {
 					public void mouseClicked(MouseEvent e) {
 
 						if ((e.getModifiers() & ActionEvent.CTRL_MASK) == ActionEvent.CTRL_MASK) {
-							Frame f = mapPanels.get(keyframe);
+							SpectFrameModel f = mapPanels.get(keyframe);
 
 							if (!f.selected) {
 								keyframe.setBorder(BorderFactory
@@ -1651,7 +1651,7 @@ public class Graph {
 								f.selected = false;
 							}
 							selectedFrames.clear();
-							for (Frame selected : mapPanels.values()) {
+							for (SpectFrameModel selected : mapPanels.values()) {
 								if (selected.selected)
 									selectedFrames.add(selected);
 							}
@@ -1664,14 +1664,14 @@ public class Graph {
 							keyframe.setBorder(BorderFactory
 									.createCompoundBorder(raisedbevel,
 											loweredbevel));
-							loadFrame((JPanel) e.getSource());
+							refreshFrame((JPanel) e.getSource());
 							keyframe.requestFocus();
 						}
 
 						if (e.getSource().equals(filePanel2)) {
 							selectedFrames.clear();
 
-							for (Map.Entry<JPanel, Frame> entry : mapPanels
+							for (Map.Entry<JPanel, SpectFrameModel> entry : mapPanels
 									.entrySet()) {
 
 								Border raisedbevel = BorderFactory
@@ -1720,7 +1720,7 @@ public class Graph {
 
 			}
 			JPanel selectedPanel = null;
-			for (Map.Entry<JPanel, Frame> entry : mapPanels.entrySet()) {
+			for (Map.Entry<JPanel, SpectFrameModel> entry : mapPanels.entrySet()) {
 				if (entry.getValue().selected) {
 					selectedPanel = entry.getKey();
 					break;
@@ -1729,7 +1729,7 @@ public class Graph {
 			if (selectedPanel != null)
 				showFrameValues(selectedPanel);
 			else
-				loadFirstFrame();
+				selectFirstFrame();
 
 		}
 
@@ -1754,7 +1754,7 @@ public class Graph {
 	}
 
 	//
-	public void adjustPeaks(Frame currentFrame, int curr_peak, int i) {
+	public void adjustPeaks(SpectFrameModel currentFrame, int curr_peak, int i) {
 		if (i < 0) {
 			for (int n = curr_peak - 1; n >= 0; n--) {
 				if (currentFrame.peaks[n].pkfreq > currentFrame.peaks[n + 1].pkfreq - 100) {
@@ -1771,7 +1771,7 @@ public class Graph {
 		}
 	}
 
-	public void interpolateAdjacent(Frame prev, Frame curr, Frame next) {
+	public void interpolateAdjacent(SpectFrameModel prev, SpectFrameModel curr, SpectFrameModel next) {
 		String input = JOptionPane
 				.showInputDialog("Input interpolation percentage!");
 		if (input == null)
@@ -1788,7 +1788,7 @@ public class Graph {
 	 * Interpolates {@code curr} between {@code prev} and {@code next} by the
 	 * given percentage, matching {@code SpectSeq::InterpolateAdjacent()}.
 	 */
-	public static void interpolateAdjacent(Frame prev, Frame curr, Frame next,
+	public static void interpolateAdjacent(SpectFrameModel prev, SpectFrameModel curr, SpectFrameModel next,
 			int percentage) {
 		float ratio = (float) (percentage / 100.0);
 		for (int n = 0; n < 9; n++) {
@@ -1807,20 +1807,20 @@ public class Graph {
 		curr.keyframe = true;
 	}
 
-	public void zoom(int flag) {
-		final ArrayList<Frame> tmp = new ArrayList<Frame>(mapPanels.values());
+	public void onZoom(int flag) {
+		final ArrayList<SpectFrameModel> tmp = new ArrayList<SpectFrameModel>(mapPanels.values());
 
 		if (flag < 0) {
 			if (!(keyframeWidth / zoomAdjust < 335)) {
 				keyframeWidth /= zoomAdjust;
 				keyframeHeight = keyframeWidth / 4;
-				ShowFrames(tmp,filePanel, mapPanels);
+				showFrames(tmp,filePanel, mapPanels);
 			}
 		}
 		if (flag > 0) {
 			keyframeWidth *= zoomAdjust;
 			keyframeHeight = keyframeWidth / 4;
-			ShowFrames(tmp, filePanel, mapPanels);
+			showFrames(tmp, filePanel, mapPanels);
 		}
 	}
 

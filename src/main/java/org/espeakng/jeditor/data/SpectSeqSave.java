@@ -7,7 +7,7 @@ import org.espeakng.jeditor.jni.ESpeakService;
 import org.espeakng.jeditor.jni.SpectSeq;
 
 /**
- * Saves {@link Phoneme} objects back to espeak-ng spectral (phoneme) files.
+ * Saves {@link SpectSeqModel} objects back to espeak-ng spectral (phoneme) files.
  *
  * <p>The binary format is written natively (see
  * {@code ESpeakService.nativeSaveSpectSeq}), because the per-frame time, pitch,
@@ -15,9 +15,9 @@ import org.espeakng.jeditor.jni.SpectSeq;
  * precision floats, which cannot be produced reliably with
  * {@link java.io.DataOutputStream}.</p>
  */
-public class PhonemeSave {
+public class SpectSeqSave {
 
-	private static Logger logger = Logger.getLogger(PhonemeSave.class.getName());
+	private static Logger logger = Logger.getLogger(SpectSeqSave.class.getName());
 
 	/**
 	 * Synchronises the GUI frame data into the phoneme's SpectSeq and writes it
@@ -27,7 +27,7 @@ public class PhonemeSave {
 	 * @param file    target file
 	 * @return 0 on success, non-zero on failure
 	 */
-	public static int save(Phoneme phoneme, File file) {
+	public static int saveSpectSeq(SpectSeqModel phoneme, File file) {
 		if (phoneme == null || file == null) {
 			logger.warn("Cannot save phoneme: phoneme or file is null");
 			return -1;
@@ -39,8 +39,8 @@ public class PhonemeSave {
 				file.getAbsolutePath());
 		if (status == 0) {
 			phoneme.path = file.getAbsolutePath();
-			if (phoneme.getGraph() != null)
-				phoneme.getGraph().setFileName(file.getName());
+			if (phoneme.getSpectDisplay() != null)
+				phoneme.getSpectDisplay().setFileName(file.getName());
 		} else {
 			logger.warn("Failed to save phoneme to " + file.getAbsolutePath()
 					+ " (status " + status + ")");
@@ -55,8 +55,8 @@ public class PhonemeSave {
 	 * @param phoneme phoneme whose data is saved
 	 * @param file    file to write
 	 */
-	public static void saveToDirectory(Phoneme phoneme, File file) {
-		save(phoneme, file);
+	public static void save(SpectSeqModel phoneme, File file) {
+		saveSpectSeq(phoneme, file);
 	}
 
 	/**
@@ -65,8 +65,8 @@ public class PhonemeSave {
 	 * @param phoneme phoneme to save
 	 * @param path    target path
 	 */
-	public static void saveToCustomDirectory(Phoneme phoneme, String path) {
-		saveToDirectory(phoneme, new File(path));
+	public static void saveAs(SpectSeqModel phoneme, String path) {
+		save(phoneme, new File(path));
 	}
 
 	/**
@@ -78,7 +78,7 @@ public class PhonemeSave {
 	 * @param file    target file
 	 * @return 0 on success, non-zero on failure
 	 */
-	public static int saveSelection(Phoneme phoneme, File file) {
+	public static int saveSelection(SpectSeqModel phoneme, File file) {
 		if (phoneme == null || file == null) {
 			logger.warn("Cannot save selection: phoneme or file is null");
 			return -1;
@@ -107,11 +107,11 @@ public class PhonemeSave {
 	 * @param file    target file
 	 * @return true on success
 	 */
-	public static boolean savePitchEnvelope(Phoneme phoneme, File file) {
+	public static boolean savePitchenv(SpectSeqModel phoneme, File file) {
 		if (phoneme == null || file == null)
 			return false;
 		try {
-			PitchEnvelopeSupport.save(phoneme.getPitchEnvelope(), file);
+			Pitchenv.savePitchenv(phoneme.getPitchEnvelope(), file);
 			return true;
 		} catch (java.io.IOException e) {
 			logger.warn("Failed to write pitch envelope to "

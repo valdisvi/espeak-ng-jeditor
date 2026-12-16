@@ -28,13 +28,13 @@ public class FeatureSupportTest {
 
 	@Test
 	public void pitchEnvelopeStandardAndSave() throws Exception {
-		PitchEnvelope envelope = PitchEnvelopeSupport.createDefault();
-		PitchEnvelopeSupport.setStandard(envelope);
+		PitchEnvelope envelope = Pitchenv.createDefault();
+		Pitchenv.setStandard(envelope);
 		assertEquals((short) 0xff, envelope.env[0]);
 		assertEquals((short) 0x00, envelope.env[127]);
 
 		File file = temp.newFile("env.txt");
-		PitchEnvelopeSupport.save(envelope, file);
+		Pitchenv.savePitchenv(envelope, file);
 		List<String> lines = Files.readAllLines(file.toPath(),
 				StandardCharsets.US_ASCII);
 		assertEquals(8, lines.size());
@@ -44,15 +44,15 @@ public class FeatureSupportTest {
 
 	@Test
 	public void pitchEnvelopeFromFrames() {
-		List<Frame> frames = new ArrayList<>();
+		List<SpectFrameModel> frames = new ArrayList<>();
 		for (int i = 0; i < 4; i++) {
-			Frame frame = new Frame();
+			SpectFrameModel frame = new SpectFrameModel();
 			frame.time = i * 0.05;
 			frame.pitch = 100 + i * 10;
 			frames.add(frame);
 		}
 		PitchEnvelope envelope = new PitchEnvelope();
-		PitchEnvelopeSupport.makePitchenv(frames, envelope);
+		Pitchenv.makePitchenv(frames, envelope);
 		assertEquals(100, envelope.pitch1);
 		assertEquals(130, envelope.pitch2);
 		assertEquals((short) 0, envelope.env[0]);
@@ -67,17 +67,17 @@ public class FeatureSupportTest {
 				("formant 0 115 80 150\nformant 1 105 80 160\n"
 						+ "formant 2 100 70 150 150\n")
 						.getBytes(StandardCharsets.UTF_8));
-		VoiceAdjustment adjustment = VoiceAdjustment.load(voice);
+		VoiceFormant adjustment = VoiceFormant.loadVoice(voice);
 		assertEquals((int) (115 * 2.56001), adjustment.freq[0]);
 		assertEquals((int) (80 * 2.56001), adjustment.height[0]);
 
-		Frame frame = new Frame();
+		SpectFrameModel frame = new SpectFrameModel();
 		frame.peaks = new Peak_t[9];
 		for (int i = 0; i < frame.peaks.length; i++)
 			frame.peaks[i] = new Peak_t((short) 1000, (short) 2000,
 					(short) 500, (short) 500, (short) 0, (short) 0,
 					(short) 0);
-		adjustment.apply(frame);
+		adjustment.applyVoiceMods(frame);
 		assertEquals((short) ((1000 * adjustment.freq[0]) / 256),
 				frame.peaks[0].pkfreq);
 		assertEquals((short) ((2000 * adjustment.height[0]) / 256),
@@ -86,12 +86,12 @@ public class FeatureSupportTest {
 
 	@Test
 	public void spectrumSynthesizerProducesWav() {
-		Frame frame = new Frame();
+		SpectFrameModel frame = new SpectFrameModel();
 		frame.nx = 6;
 		frame.dx = 120;
 		frame.pitch = 120;
 		frame.spect_data = new int[] { 1000, 500, 300, 200, 100, 50 };
-		byte[] wav = SpectrumSynthesizer.synthesizeSpectrumFrame(frame, 50);
+		byte[] wav = MakeWave.makeWaveF(frame, 50);
 		assertNotNull(wav);
 		assertTrue(wav.length > 44);
 		assertEquals('R', wav[0]);
@@ -107,7 +107,7 @@ public class FeatureSupportTest {
 		Files.write(rules.toPath(),
 				"//sort\nzeta\tz\n(abc) alpha\tA\nbeta\tB\n//endsort\nend\n"
 						.getBytes(StandardCharsets.UTF_8));
-		int sections = DictionaryTools.sortRules(dir, "en",
+		int sections = Extras.dictionarySort(dir, "en",
 				new ArrayList<File>());
 		assertEquals(1, sections);
 		String sorted = new String(
@@ -120,7 +120,7 @@ public class FeatureSupportTest {
 		Files.write(formatRules.toPath(),
 				".group test\nfoo\tbar\tphon\n(ab) foo (cd) bar to\n"
 						.getBytes(StandardCharsets.UTF_8));
-		DictionaryTools.formatRules(dir, "en");
+		Extras.dictionaryFormat(dir, "en");
 		List<String> lines = Files.readAllLines(formatRules.toPath(),
 				StandardCharsets.UTF_8);
 		assertTrue(lines.get(1).startsWith("        foo        bar"));
@@ -129,7 +129,7 @@ public class FeatureSupportTest {
 		File source = new File(dir, "ru_word");
 		Files.write(source.toPath(), new byte[] { (byte) 0xf0, (byte) 0xd2,
 				(byte) 0xc9, (byte) 0xd7, (byte) 0xc5, (byte) 0xd4 });
-		File utf8 = DictionaryTools.convertToUtf8(source, "ru");
+		File utf8 = Extras.convertToUtf8(source, "ru");
 		assertEquals("Привет", new String(Files.readAllBytes(utf8.toPath()),
 				StandardCharsets.UTF_8));
 
@@ -137,7 +137,7 @@ public class FeatureSupportTest {
 		File namespaced = new File(dir, "ru_word2");
 		Files.write(namespaced.toPath(), new byte[] { (byte) 0xf0, (byte) 0xd2,
 				(byte) 0xc9, (byte) 0xd7, (byte) 0xc5, (byte) 0xd4 });
-		File namespacedUtf8 = DictionaryTools.convertToUtf8(namespaced, "zle/ru");
+		File namespacedUtf8 = Extras.convertToUtf8(namespaced, "zle/ru");
 		assertEquals("Привет", new String(
 				Files.readAllBytes(namespacedUtf8.toPath()),
 				StandardCharsets.UTF_8));
@@ -145,7 +145,7 @@ public class FeatureSupportTest {
 		// Turkish uses ISO-8859-9 rather than Latin-1 for 0xF0 (ğ).
 		File turkish = new File(dir, "tr_word");
 		Files.write(turkish.toPath(), new byte[] { (byte) 0xf0 });
-		File turkishUtf8 = DictionaryTools.convertToUtf8(turkish, "trk/tr");
+		File turkishUtf8 = Extras.convertToUtf8(turkish, "trk/tr");
 		assertEquals("ğ", new String(Files.readAllBytes(turkishUtf8.toPath()),
 				StandardCharsets.UTF_8));
 	}
@@ -174,16 +174,16 @@ public class FeatureSupportTest {
 		File source = EspeakNgData.file("phsource/vowel/aa");
 		Assume.assumeTrue("vowel file not found",
 				source != null && source.isFile());
-		Phoneme phoneme = new Phoneme(source);
-		List<Frame> frames = phoneme.getFrameList();
+		SpectSeqModel phoneme = new SpectSeqModel(source);
+		List<SpectFrameModel> frames = phoneme.getFrameList();
 		Assume.assumeTrue("not enough frames", frames.size() >= 3);
-		for (Frame frame : frames)
+		for (SpectFrameModel frame : frames)
 			frame.selected = false;
 		frames.get(1).selected = true;
 		frames.get(2).selected = true;
 
 		File out = temp.newFile("selection");
-		assertEquals(0, PhonemeSave.saveSelection(phoneme, out));
+		assertEquals(0, SpectSeqSave.saveSelection(phoneme, out));
 		SpectSeq saved = new SpectSeq();
 		ESpeakService.nativeGetSpectSeq(saved, out.getAbsolutePath());
 		assertEquals(2, saved.numframes);

@@ -39,7 +39,7 @@ import javax.swing.SwingUtilities;
  * old one-panel-per-phoneme view this draws the complete utterance on one
  * canvas so that the pitch movement between neighbouring phonemes is visible.</p>
  */
-public class ProsodyGraph extends JPanel implements Scrollable {
+public class ProsodyDisplay extends JPanel implements Scrollable {
 
 	private static final long serialVersionUID = 4536240781373700319L;
 
@@ -79,7 +79,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 	private PlaybackHandler playbackHandler;
 	private StatusListener statusListener;
 
-	public ProsodyGraph() {
+	public ProsodyDisplay() {
 		setName("prosodyGraph");
 		setBackground(BACKGROUND);
 		setOpaque(true);
@@ -96,19 +96,19 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 				requestFocusInWindow();
 				int hit = phonemeAt(e.getX(), e.getY());
 				if (hit >= 0) {
-					selectPhoneme(hit);
+					selectPh(hit);
 					if (SwingUtilities.isRightMouseButton(e)) {
-						showPopup(e.getX(), e.getY());
+						onMenu(e.getX(), e.getY());
 					}
 				} else if (SwingUtilities.isRightMouseButton(e)) {
-					showPopup(e.getX(), e.getY());
+					onMenu(e.getX(), e.getY());
 				}
 			}
 		});
 		addKeyListener(new KeyAdapter() {
 			@Override
 			public void keyPressed(KeyEvent e) {
-				handleKey(e);
+				onKey(e);
 			}
 		});
 	}
@@ -125,7 +125,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 		return selectedIndex;
 	}
 
-	public void selectPhoneme(int index) {
+	public void selectPh(int index) {
 		if (phonemes.isEmpty()) {
 			selectedIndex = -1;
 			return;
@@ -153,21 +153,21 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 		statusListener.show(builder.toString());
 	}
 
-	private void handleKey(KeyEvent event) {
+	private void onKey(KeyEvent event) {
 		int key = event.getKeyCode();
 		if (phonemes.isEmpty() || key == KeyEvent.VK_TAB)
 			return;
 		if (selectedIndex < 0)
-			selectPhoneme(0);
+			selectPh(0);
 		switch (key) {
 		case KeyEvent.VK_F2:
 			playEdited();
 			return;
 		case KeyEvent.VK_LEFT:
-			selectPhoneme(selectedIndex - 1);
+			selectPh(selectedIndex - 1);
 			return;
 		case KeyEvent.VK_RIGHT:
-			selectPhoneme(selectedIndex + 1);
+			selectPh(selectedIndex + 1);
 			return;
 		case KeyEvent.VK_UP:
 			if (selectedIndex >= 0) {
@@ -211,7 +211,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 			playbackHandler.play(Collections.unmodifiableList(phonemes));
 	}
 
-	private void showPopup(int x, int y) {
+	private void onMenu(int x, int y) {
 		if (selectedIndex < 0 || selectedIndex >= phonemes.size())
 			return;
 		final ProsodyPhoneme phoneme = phonemes.get(selectedIndex);
@@ -272,13 +272,13 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 
 	private int phonemeAt(int x, int y) {
 		int width = Math.max(getWidth(), 1);
-		List<List<ProsodyPhoneme>> rows = layout(width);
+		List<List<ProsodyPhoneme>> rows = layoutData(width);
 		int rowIndex = y / ROW_HEIGHT;
 		if (rowIndex < 0 || rowIndex >= rows.size())
 			return -1;
 		int position = 0;
 		for (ProsodyPhoneme phoneme : rows.get(rowIndex)) {
-			position += phonemeWidth(phoneme);
+			position += getWidth(phoneme);
 			if (x < position) {
 				int global = phonemes.indexOf(phoneme);
 				if (global >= 0)
@@ -288,7 +288,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 		return -1;
 	}
 
-	public ProsodyGraph(List<ProsodyPhoneme> phonemes) {
+	public ProsodyDisplay(List<ProsodyPhoneme> phonemes) {
 		this();
 		setPhonemes(phonemes);
 	}
@@ -308,7 +308,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 	@Override
 	public Dimension getPreferredSize() {
 		int width = getGraphWidth();
-		int rows = layout(width).size();
+		int rows = layoutData(width).size();
 		return new Dimension(width, Math.max(ROW_HEIGHT, rows * ROW_HEIGHT));
 	}
 
@@ -357,7 +357,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 		}
 
 		int width = Math.max(getWidth(), 1);
-		List<List<ProsodyPhoneme>> rows = layout(width);
+		List<List<ProsodyPhoneme>> rows = layoutData(width);
 		PitchRange range = PitchRange.of(phonemes);
 
 		for (int row = 0; row < rows.size(); row++)
@@ -382,12 +382,12 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 		int x = 0;
 
 		for (ProsodyPhoneme phoneme : row) {
-			int phonemeWidth = phonemeWidth(phoneme);
+			int getWidth = getWidth(phoneme);
 			int globalIndex = phonemes.indexOf(phoneme);
 			if (globalIndex >= 0 && globalIndex == selectedIndex) {
 				g2.setColor(SELECTED);
 				g2.setStroke(new BasicStroke(1.5f));
-				g2.drawRect(x + 1, top + 2, Math.max(1, phonemeWidth - 2),
+				g2.drawRect(x + 1, top + 2, Math.max(1, getWidth - 2),
 						Math.max(1, ROW_HEIGHT - 4));
 			}
 
@@ -401,18 +401,18 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 				g2.drawLine(x, baseline, x, chartTop);
 			}
 
-			drawStress(g2, phoneme, x, phonemeWidth, baseline);
-			drawPitch(g2, phoneme, x, phonemeWidth, baseline, chartTop, range);
+			drawStress(g2, phoneme, x, getWidth, baseline);
+			drawPitchline(g2, phoneme, x, getWidth, baseline, chartTop, range);
 
 			g2.setColor(LABEL);
 			String name = phoneme.getName();
 			if (name != null && !name.isEmpty()) {
 				int textWidth = metrics.stringWidth(name);
-				int textX = x + Math.max(1, (phonemeWidth - textWidth) / 2);
+				int textX = x + Math.max(1, (getWidth - textWidth) / 2);
 				g2.drawString(name, textX, baseline + metrics.getAscent());
 			}
 
-			x += phonemeWidth;
+			x += getWidth;
 		}
 
 		g2.setColor(WORD_BOUNDARY);
@@ -432,7 +432,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 		}
 	}
 
-	private void drawPitch(Graphics2D g2, ProsodyPhoneme phoneme, int x, int width, int baseline, int chartTop,
+	private void drawPitchline(Graphics2D g2, ProsodyPhoneme phoneme, int x, int width, int baseline, int chartTop,
 			PitchRange range) {
 		Map<Integer, Integer> frequencies = phoneme.getFrequencies();
 
@@ -481,18 +481,18 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 		}
 	}
 
-	private List<List<ProsodyPhoneme>> layout(int width) {
+	private List<List<ProsodyPhoneme>> layoutData(int width) {
 		List<List<ProsodyPhoneme>> rows = new ArrayList<>();
 		List<ProsodyPhoneme> current = new ArrayList<>();
 		int x = 0;
 		int available = Math.max(width, MAX_PHONEME_WIDTH);
 
 		for (ProsodyPhoneme phoneme : phonemes) {
-			int phonemeWidth = phonemeWidth(phoneme);
-			if (phonemeWidth == 0)
+			int getWidth = getWidth(phoneme);
+			if (getWidth == 0)
 				continue;
 
-			if (x + phonemeWidth > available && !current.isEmpty()) {
+			if (x + getWidth > available && !current.isEmpty()) {
 				int split = current.size() - 1;
 				while (split > 0 && !current.get(split).isWordStart())
 					split--;
@@ -508,11 +508,11 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 
 				x = 0;
 				for (ProsodyPhoneme remaining : current)
-					x += phonemeWidth(remaining);
+					x += getWidth(remaining);
 			}
 
 			current.add(phoneme);
-			x += phonemeWidth;
+			x += getWidth;
 		}
 
 		if (!current.isEmpty())
@@ -521,7 +521,7 @@ public class ProsodyGraph extends JPanel implements Scrollable {
 		return rows;
 	}
 
-	private int phonemeWidth(ProsodyPhoneme phoneme) {
+	private int getWidth(ProsodyPhoneme phoneme) {
 		if ((phoneme.getType() == 0) && (phoneme.getDuration() <= 0))
 			return 0;
 

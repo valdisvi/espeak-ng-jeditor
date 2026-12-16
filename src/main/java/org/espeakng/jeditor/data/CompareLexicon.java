@@ -24,9 +24,9 @@ import org.espeakng.jeditor.jni.ESpeakService;
  * <p>This Java version uses the public eSpeak NG API through JNI to translate
  * each word and derives the stress position from the phoneme trace.</p>
  */
-public final class LexiconProcessor {
+public final class CompareLexicon {
 
-	private LexiconProcessor() {
+	private CompareLexicon() {
 	}
 
 	public static final class Summary {
@@ -143,7 +143,7 @@ public final class LexiconProcessor {
 		}
 	}
 
-	public static Summary process(String language, File lexiconFile, File dictSource,
+	public static Summary compareLexicon(String language, File lexiconFile, File dictSource,
 			String dataPath) throws IOException {
 		if (lexiconFile == null || !lexiconFile.isFile())
 			throw new IOException("Can't read lexicon file: "

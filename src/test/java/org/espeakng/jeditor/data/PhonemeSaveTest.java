@@ -80,7 +80,7 @@ public class PhonemeSaveTest {
 		SpectSeq reloaded = load(saved.getAbsolutePath());
 
 		assertEquals(2, reloaded.file_format);
-		assertEquals(Phoneme.fileStem(saved), reloaded.name);
+		assertEquals(SpectSeqModel.fileStem(saved), reloaded.name);
 		assertEquals(original.numframes, reloaded.numframes);
 		assertEquals(original.amplitude, reloaded.amplitude);
 
@@ -149,7 +149,7 @@ public class PhonemeSaveTest {
 
 	@Test
 	public void testSyncFrameCopiesGuiState() {
-		Frame frame = new Frame();
+		SpectFrameModel frame = new SpectFrameModel();
 		frame.time = 0.25;
 		frame.pitch = 120;
 		frame.dx = 10;
@@ -173,7 +173,7 @@ public class PhonemeSaveTest {
 		frame.keyframe = true;
 
 		SpectFrame spectFrame = new SpectFrame();
-		Phoneme.syncFrame(frame, spectFrame);
+		SpectSeqModel.syncFrame(frame, spectFrame);
 
 		assertEquals(0.25f, spectFrame.time, 0.0f);
 		assertEquals(120f, spectFrame.pitch, 0.0f);
@@ -192,17 +192,17 @@ public class PhonemeSaveTest {
 		SpectFrame nativeFrame = new SpectFrame();
 		nativeFrame.length_adjust = 7.5f;
 
-		Frame frame = new Frame();
-		frame.frameLoader(nativeFrame, 2, 100.0, 0);
+		SpectFrameModel frame = new SpectFrameModel();
+		frame.load(nativeFrame, 2, 100.0, 0);
 
 		assertEquals(7.5f, frame.length_adjust, 0.0f);
 	}
 
 	@Test
 	public void testFrameLengthToNextKeyframe() {
-		ArrayList<Frame> frames = new ArrayList<Frame>();
+		ArrayList<SpectFrameModel> frames = new ArrayList<SpectFrameModel>();
 		for (int i = 0; i < 3; i++) {
-			Frame frame = new Frame();
+			SpectFrameModel frame = new SpectFrameModel();
 			frame.peaks = new Peak_t[9];
 			for (int p = 0; p < 9; p++)
 				frame.peaks[p] = new Peak_t((short) (p * 100), (short) 0,
@@ -219,19 +219,19 @@ public class PhonemeSaveTest {
 		frames.get(0).length_adjust = 2.5f;
 		frames.get(1).length_adjust = 1.5f;
 
-		assertEquals(101.5f, Phoneme.getFrameLength(frames, 0, false),
+		assertEquals(101.5f, SpectSeqModel.getFrameLength(frames, 0, false),
 				0.001f);
-		assertEquals(104.0f, Phoneme.getFrameLength(frames, 0, true),
+		assertEquals(104.0f, SpectSeqModel.getFrameLength(frames, 0, true),
 				0.001f);
 
 		// Editing the field stores only the delta against the unadjusted
 		// length, as FormantDlg::GetValues() does.
 		int requested = 120;
 		frames.get(0).length_adjust = requested
-				- Phoneme.getFrameLength(frames, 0, false);
-		assertEquals(120.0f, Phoneme.getFrameLength(frames, 0, true),
+				- SpectSeqModel.getFrameLength(frames, 0, false);
+		assertEquals(120.0f, SpectSeqModel.getFrameLength(frames, 0, true),
 				0.001f);
-		assertEquals(0.0f, Phoneme.getFrameLength(frames, 2, true), 0.0f);
+		assertEquals(0.0f, SpectSeqModel.getFrameLength(frames, 2, true), 0.0f);
 	}
 
 	@Test
@@ -249,7 +249,7 @@ public class PhonemeSaveTest {
 		frames[2].keyframe = 1;
 		frames[2].time = 0.1f;
 
-		Phoneme.setFrameLengths(frames, frames.length);
+		SpectSeqModel.setFrameLengths(frames, frames.length);
 
 		assertEquals(101.5f, frames[0].length, 0.001f);
 		assertEquals(0.0f, frames[1].length, 0.0f);

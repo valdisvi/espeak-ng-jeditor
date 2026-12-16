@@ -14,7 +14,7 @@ import org.espeakng.jeditor.jni.SpectSeq;
  * with the same values of this SpectSeq, and generated frames and graphs for this SpectSeq, etc
  * 
  */
-public class Phoneme{
+public class SpectSeqModel{
 	SpectSeq spect = new SpectSeq();
 	public String type; // Type-name of file (SPECTSEQ,SPECTSEK,SPECTSQ2)
 	public int file_format;
@@ -23,20 +23,20 @@ public class Phoneme{
 	public int amplitude;
 	public int max_y;
 	public String fileName;
-	private ArrayList<Frame> frameList;
-	private Graph graph;
+	private ArrayList<SpectFrameModel> frameList;
+	private SpectDisplay graph;
 	public String path;
 	/** Pitch envelope of this sequence, editable in the Spect tab. */
 	public PitchEnvelope pitchEnvelope;
 
 
 	/**
-	 * Constructor for Phoneme, it loads SpectSeq, from given file using JNI implementation,
+	 * Constructor for SpectSeqModel, it loads SpectSeq, from given file using JNI implementation,
 	 * then uses that data to create frames and graph, etc.
 	 * 
 	 * @param file - phoneme file to be loaded
 	 */
-	public Phoneme(File file) {
+	public SpectSeqModel(File file) {
 		path = file.getAbsolutePath();
 		ESpeakService.nativeGetSpectSeq(spect, path);
 		file_format = spect.file_format;
@@ -44,26 +44,26 @@ public class Phoneme{
 		n = spect.numframes;
 		amplitude = spect.amplitude;
 		max_y = spect.max_y;
-		frameList = new ArrayList<Frame>();
+		frameList = new ArrayList<SpectFrameModel>();
 		name_length = spect.name.length();
 
 		for (int i = 0; i < n; i++) {
 			// SpectFrame *frame = new SpectFrame;
-			Frame newFrame = new Frame();
+			SpectFrameModel newFrame = new SpectFrameModel();
 			// Call SPECTSEQ type load
 			if ((file_format == 0) || (file_format == 1) || (file_format == 2)) {
-				newFrame.frameLoader(spect.frames[i], file_format, max_y, amplitude);
+				newFrame.load(spect.frames[i], file_format, max_y, amplitude);
 			}
 			frameList.add(newFrame);
 		}
 		if (!file.exists())
-			assert false : "From Phoneme class. File doesn't exist.";
+			assert false : "From SpectSeqModel class. File doesn't exist.";
 
 		// LoadSpectSeq() does not initialise the pitch envelope, so derive it
 		// from the frame pitch values like espeakedit's MakePitchenv().
-		resetPitchEnvelopeFromSpectrum();
+		makePitchenv();
 
-		graph = new Graph(file.getName(), frameList, this);
+		graph = new SpectDisplay(file.getName(), frameList, this);
 
 	}
 	/**
@@ -71,26 +71,26 @@ public class Phoneme{
 	 * 
 	 * @return graph
 	 */
-	public Graph getGraph() {
+	public SpectDisplay getSpectDisplay() {
 		return graph;
 	}
 	/**
 	 * Calls graph method of the same name, to load first frame
 	 */
 	public void loadFirstFrame() {
-		graph.loadFirstFrame();
+		graph.selectFirstFrame();
 	}
 	/**
 	 * Calls graph method passing 1 as argument to zoom in
 	 */
 	public void doZoomIn() {
-		graph.zoom(1);
+		graph.onZoom(1);
 	}
 	/**
 	 * Calls graph method passing -1 as argument to zoom out
 	 */
 	public void doZoomOut() {
-		graph.zoom(-1);
+		graph.onZoom(-1);
 	}
 
 	/**
@@ -112,7 +112,7 @@ public class Phoneme{
 		return value;
 	}
 
-	public ArrayList<Frame> getFrameList() {
+	public ArrayList<SpectFrameModel> getFrameList() {
 		return this.frameList;
 	}
 
@@ -120,7 +120,7 @@ public class Phoneme{
 	 * Synchronises the GUI frame data back into {@link #spect} and prepares the
 	 * sequence to be written to {@code file}.
 	 *
-	 * <p>GUI edits are performed on {@link Frame} objects. Most of their data is
+	 * <p>GUI edits are performed on {@link SpectFrameModel} objects. Most of their data is
 	 * shared by reference with the underlying {@link SpectFrame}s, but marker
 	 * bits, the amplitude adjustment, the keyframe flag and the derived frame
 	 * lengths are not, so they have to be copied back explicitly.</p>
@@ -156,10 +156,10 @@ public class Phoneme{
 	 * Recomputes the pitch envelope from the current frame pitch values,
 	 * mirroring {@code SpectSeq::MakePitchenv()} called when a file is opened.
 	 */
-	public void resetPitchEnvelopeFromSpectrum() {
+	public void makePitchenv() {
 		if (pitchEnvelope == null)
 			pitchEnvelope = new PitchEnvelope();
-		PitchEnvelopeSupport.makePitchenv(frameList, pitchEnvelope);
+		Pitchenv.makePitchenv(frameList, pitchEnvelope);
 		syncPitchEnvelope();
 	}
 
@@ -173,7 +173,7 @@ public class Phoneme{
 
 	public PitchEnvelope getPitchEnvelope() {
 		if (pitchEnvelope == null)
-			resetPitchEnvelopeFromSpectrum();
+			makePitchenv();
 		return pitchEnvelope;
 	}
 
@@ -196,7 +196,7 @@ public class Phoneme{
 		syncPitchEnvelope();
 
 		int count = 0;
-		for (Frame frame : frameList) {
+		for (SpectFrameModel frame : frameList) {
 			if (frame != null && frame.selected)
 				count++;
 		}
@@ -219,7 +219,7 @@ public class Phoneme{
 
 		int index = 0;
 		for (int i = 0; i < frameList.size(); i++) {
-			Frame frame = frameList.get(i);
+			SpectFrameModel frame = frameList.get(i);
 			if (frame == null || !frame.selected)
 				continue;
 			if (spect.frames != null && i < spect.frames.length && spect.frames[i] != null)
@@ -292,7 +292,7 @@ public class Phoneme{
 	 * @param frame      GUI frame
 	 * @param spectFrame native frame
 	 */
-	static void syncFrame(Frame frame, SpectFrame spectFrame) {
+	static void syncFrame(SpectFrameModel frame, SpectFrame spectFrame) {
 		spectFrame.time = (float) frame.time;
 		spectFrame.pitch = (float) frame.pitch;
 		spectFrame.dx = (float) frame.dx;
@@ -393,27 +393,27 @@ public class Phoneme{
 	 * @param plus   whether this frame's own length adjustment is included
 	 * @return length in milliseconds, or zero for the last frame
 	 */
-	static float getFrameLength(ArrayList<Frame> frames, int frame,
+	static float getFrameLength(ArrayList<SpectFrameModel> frames, int frame,
 			boolean plus) {
 		int numframes = frames.size();
 		if (frame < 0 || frame >= numframes - 1)
 			return 0;
 
-		Frame current = frames.get(frame);
+		SpectFrameModel current = frames.get(frame);
 		if (current == null)
 			return 0;
 
 		float adjust = plus ? current.length_adjust : 0;
 		int ix;
 		for (ix = frame + 1; ix < numframes - 1; ix++) {
-			Frame next = frames.get(ix);
+			SpectFrameModel next = frames.get(ix);
 			if (next != null && next.keyframe)
 				break;
 			if (next != null)
 				adjust += next.length_adjust;
 		}
 
-		Frame next = frames.get(ix);
+		SpectFrameModel next = frames.get(ix);
 		if (next == null)
 			return 0;
 		return (float) ((next.time - current.time) * 1000.0 + adjust);

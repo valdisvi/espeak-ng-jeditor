@@ -3,7 +3,7 @@ package org.espeakng.jeditor.jni;
 	/*	Java class for eSpeak-ng synthesize.h
 	 */
 
-public class JeSpeak_Synthesize {
+public class Synthesize {
 	
 	/* CONSTANTS */
 	public static final int N_PEAKS = 9;

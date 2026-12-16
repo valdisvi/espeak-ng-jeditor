@@ -28,14 +28,14 @@ import javax.swing.event.ChangeListener;
 
 import org.apache.log4j.Logger;
 import org.espeakng.jeditor.data.Command;
-import org.espeakng.jeditor.data.CompiledVowels;
-import org.espeakng.jeditor.data.DictionaryTools;
-import org.espeakng.jeditor.data.Graph;
-import org.espeakng.jeditor.data.LexiconProcessor;
-import org.espeakng.jeditor.data.Phoneme;
-import org.espeakng.jeditor.data.PhonemeLoad;
-import org.espeakng.jeditor.data.PhonemeSave;
-import org.espeakng.jeditor.data.ProsodyGraph;
+import org.espeakng.jeditor.data.MakeVowelLists;
+import org.espeakng.jeditor.data.Extras;
+import org.espeakng.jeditor.data.SpectDisplay;
+import org.espeakng.jeditor.data.CompareLexicon;
+import org.espeakng.jeditor.data.SpectSeqModel;
+import org.espeakng.jeditor.data.SpectSeqLoad;
+import org.espeakng.jeditor.data.SpectSeqSave;
+import org.espeakng.jeditor.data.ProsodyDisplay;
 import org.espeakng.jeditor.data.ProsodyPhoneme;
 import org.espeakng.jeditor.data.ProsodyPlayback;
 import org.espeakng.jeditor.data.Vowel;
@@ -91,10 +91,10 @@ public class EventHandlers {
 		public void stateChanged(ChangeEvent e) {
 			setVisibleMenuItemsFile(mainW);
 			java.awt.Component selected = MainWindow.tabbedPaneGraphs.getSelectedComponent();
-			Phoneme selectedPhoneme = null;
+			SpectSeqModel selectedPhoneme = null;
 			if (selected instanceof JScrollPane) {
-				PhonemeLoad.getPhoneme((JScrollPane) selected);
-				selectedPhoneme = PhonemeLoad.getSelectedPhoneme((JScrollPane) selected);
+				SpectSeqLoad.loadFirstFrame((JScrollPane) selected);
+				selectedPhoneme = SpectSeqLoad.getSelectedSpectSeq((JScrollPane) selected);
 			}
 			mainW.setPitchEnvelopePhoneme(selectedPhoneme);
 			JTabbedPane sourceTabbedPane = (JTabbedPane) e.getSource();
@@ -172,7 +172,7 @@ public class EventHandlers {
 			fileChooser = new JFileChooser(prefs.get("a", new File(".").getAbsolutePath()));
 			if (e.getSource() == mainW.menuItemOpen||e.getSource() == mainW.openMI) {
 				if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-					PhonemeLoad.phonemeOpen(fileChooser.getSelectedFile(), mainW);
+					SpectSeqLoad.openSpectSeq(fileChooser.getSelectedFile(), mainW);
 					prefs.put("a", fileChooser.getSelectedFile().getParent());
 				}
 				
@@ -180,7 +180,7 @@ public class EventHandlers {
 			} else if (e.getSource() == mainW.menuItemOpen2) {
 				fileChooser = new JFileChooser(prefs.get("a", new File(".").getAbsolutePath()));
 				if (fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-					PhonemeLoad.phonemeOpen(fileChooser.getSelectedFile(), mainW);
+					SpectSeqLoad.openSpectSeq(fileChooser.getSelectedFile(), mainW);
 					prefs.put("a", fileChooser.getSelectedFile().getParent());
 				}
 				
@@ -273,9 +273,9 @@ public class EventHandlers {
 			} else if (e.getSource() == mainW.menuItemAbout) {
 				new AboutWindow();
 			} else if (e.getSource() == mainW.btnZoom) {
-				PhonemeLoad.zoomOut((JScrollPane) MainWindow.tabbedPaneGraphs.getSelectedComponent());
+				SpectSeqLoad.zoomOut((JScrollPane) MainWindow.tabbedPaneGraphs.getSelectedComponent());
 			} else if (e.getSource() == mainW.btnZoom_1) {
-				PhonemeLoad.zoomIn((JScrollPane) MainWindow.tabbedPaneGraphs.getSelectedComponent());
+				SpectSeqLoad.zoomIn((JScrollPane) MainWindow.tabbedPaneGraphs.getSelectedComponent());
 			} else if (e.getSource() == mainW.menuItemExportGraph||e.getSource() == mainW.exportMI) {
 				exportGraphImage();
 			} else if (e.getSource() == mainW.panel_Spect){
@@ -353,45 +353,45 @@ public class EventHandlers {
 	};
 	
 	ActionListener saveTab = (ActionEvent arg0) -> {
-		Phoneme temp = getSelectedPhoneme();
+		SpectSeqModel temp = getSelectedSpectSeq();
 		if (temp == null) {
 			logger.debug("Save skipped: the selected tab is not a phoneme");
 			return;
 		}
-		PhonemeSave.saveToDirectory(temp, new File(temp.path));
+		SpectSeqSave.save(temp, new File(temp.path));
 	};
 	
 	ActionListener saveAsTab = (ActionEvent arg0) -> {
-		Phoneme temp = getSelectedPhoneme();
+		SpectSeqModel temp = getSelectedSpectSeq();
 		if (temp == null) {
 			logger.debug("Save As skipped: the selected tab is not a phoneme");
 			return;
 		}
 
 		if (fileChooser.showSaveDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-			PhonemeSave.saveToCustomDirectory(temp, fileChooser.getSelectedFile().getAbsolutePath());
+			SpectSeqSave.saveAs(temp, fileChooser.getSelectedFile().getAbsolutePath());
 		}
 	};
 
 	ActionListener saveSelectionTab = (ActionEvent arg0) -> {
-		Phoneme temp = getSelectedPhoneme();
+		SpectSeqModel temp = getSelectedSpectSeq();
 		if (temp == null) {
 			logger.debug("Save Selection skipped: the selected tab is not a phoneme");
 			return;
 		}
 		if (fileChooser.showSaveDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-			PhonemeSave.saveSelection(temp, fileChooser.getSelectedFile());
+			SpectSeqSave.saveSelection(temp, fileChooser.getSelectedFile());
 		}
 	};
 
 	ActionListener savePitchEnvelopeTab = (ActionEvent arg0) -> {
-		Phoneme temp = getSelectedPhoneme();
+		SpectSeqModel temp = getSelectedSpectSeq();
 		if (temp == null) {
 			logger.debug("Save Pitch Envelope skipped: the selected tab is not a phoneme");
 			return;
 		}
 		if (fileChooser.showSaveDialog(mainW) == JFileChooser.APPROVE_OPTION) {
-			PhonemeSave.savePitchEnvelope(temp, fileChooser.getSelectedFile());
+			SpectSeqSave.savePitchenv(temp, fileChooser.getSelectedFile());
 		}
 	};
 
@@ -400,10 +400,10 @@ public class EventHandlers {
 	 * selected tab is not a phoneme (for example a vowel chart or the prosody
 	 * panel).
 	 */
-	private Phoneme getSelectedPhoneme() {
+	private SpectSeqModel getSelectedSpectSeq() {
 		Component selected = MainWindow.tabbedPaneGraphs.getSelectedComponent();
 		if (selected instanceof JScrollPane)
-			return PhonemeLoad.getSelectedPhoneme((JScrollPane) selected);
+			return SpectSeqLoad.getSelectedSpectSeq((JScrollPane) selected);
 		return null;
 	}
 	
@@ -495,7 +495,7 @@ public class EventHandlers {
 	}
 
 	private void showProsodyTab(List<ProsodyPhoneme> prosodyPhonemes) {
-		final ProsodyGraph graph = new ProsodyGraph(prosodyPhonemes);
+		final ProsodyDisplay graph = new ProsodyDisplay(prosodyPhonemes);
 		graph.setPlaybackHandler(phonemes -> {
 			final String voice = espeakNg.getVoiceFromSelection();
 			Thread thread = new Thread(
@@ -833,7 +833,7 @@ public class EventHandlers {
 	private File chooseRulesFile() {
 		File dictSource = folders.get(Command.DICT_SOURCE);
 		File existing = dictSource == null ? null
-				: DictionaryTools.findRulesFile(dictSource, currentDictionaryName());
+				: Extras.findRulesFile(dictSource, currentDictionaryName());
 		if (existing != null && existing.isFile())
 			return existing;
 		if (dictSource != null)
@@ -848,7 +848,7 @@ public class EventHandlers {
 		if (rules == null)
 			return;
 		try {
-			DictionaryTools.formatRules(rules.getParentFile(),
+			Extras.dictionaryFormat(rules.getParentFile(),
 					dictionaryNameFromFile(rules));
 		} catch (IOException ex) {
 			logger.warn("Failed to format rules: " + rules.getAbsolutePath(), ex);
@@ -860,7 +860,7 @@ public class EventHandlers {
 		if (rules == null)
 			return;
 		try {
-			DictionaryTools.sortRules(rules.getParentFile(),
+			Extras.dictionarySort(rules.getParentFile(),
 					dictionaryNameFromFile(rules), new java.util.ArrayList<File>());
 		} catch (IOException ex) {
 			logger.warn("Failed to sort rules: " + rules.getAbsolutePath(), ex);
@@ -875,7 +875,7 @@ public class EventHandlers {
 			return;
 		File selected = fileChooser.getSelectedFile();
 		try {
-			DictionaryTools.convertToUtf8(selected, espeakNg.getVoiceFromSelection());
+			Extras.convertToUtf8(selected, espeakNg.getVoiceFromSelection());
 		} catch (IOException ex) {
 			logger.warn("Failed to convert file: " + selected.getAbsolutePath(), ex);
 		}
@@ -892,7 +892,7 @@ public class EventHandlers {
 					return;
 				File selected = fileChooser.getSelectedFile();
 				try {
-					LexiconProcessor.Summary summary = LexiconProcessor.process(
+					CompareLexicon.Summary summary = CompareLexicon.compareLexicon(
 							language, selected, dictSource, dataPath);
 					logger.info(summary.message);
 					mainW.textAreaOut.setText(summary.message);
@@ -990,7 +990,7 @@ public class EventHandlers {
 		if (e.getSource() == mainW.menuItemFromDirectoryVowelFiles
 				&& fileChooser.showOpenDialog(mainW) == JFileChooser.APPROVE_OPTION) {
 			File directory = fileChooser.getSelectedFile();
-			List<Vowel> vowels = VowelChart.createFromDirectory(directory);
+			List<Vowel> vowels = VowelChart.vowelChartDir(directory);
 			if (vowels.isEmpty()) {
 				JOptionPane.showMessageDialog(mainW,
 						"No vowel files were found in "
@@ -1000,7 +1000,7 @@ public class EventHandlers {
 						"Vowel chart", JOptionPane.WARNING_MESSAGE);
 				return;
 			}
-			VowelChart.createAndShowGui(vowels, directory.getName());
+			VowelChart.vowelChart(vowels, directory.getName());
 		}
 	};
 	
@@ -1022,7 +1022,7 @@ public class EventHandlers {
 		File phonemeSource = folders.get(Command.PHONEME_SOURCE);
 		if (phonemeSource != null) {
 			try {
-				CompiledVowels.Result result = CompiledVowels.generate(
+				MakeVowelLists.Result result = MakeVowelLists.makeVowelLists(
 						new File(dataPath, "espeak-ng-data"), phonemeSource);
 				chart = result.chartFor(lang);
 				if (chart == null && !result.chartFiles.isEmpty())
@@ -1037,7 +1037,7 @@ public class EventHandlers {
 			logger.warn("No vowel chart data found for language '" + lang + "'");
 			return;
 		}
-		VowelChart.createAndShowGui(chart.getPath(), mainW);
+		VowelChart.vowelChart(chart.getPath(), mainW);
 	};
 
 	/**
@@ -1230,7 +1230,7 @@ public class EventHandlers {
 					short value = Short.parseShort(MainWindow.tfHeight.get(index).getText());
 					value = (short) (value << 6);
 					mainW.focusedFrame.peaks[index].pkheight = value;
-					mainW.focusedFrame.keyframe = Phoneme
+					mainW.focusedFrame.keyframe = SpectSeqModel
 							.isKeyframe(mainW.focusedFrame.peaks);
 					mainW.focusedPanel.repaint();
 				} catch (NumberFormatException ex) {
@@ -1315,16 +1315,16 @@ public class EventHandlers {
 		MainWindow.spFricBP.addChangeListener((ChangeEvent ce) -> updateKlattParameter(8, MainWindow.spFricBP));
 		MainWindow.spTurb.addChangeListener((ChangeEvent ce) -> updateKlattParameter(9, MainWindow.spTurb));
 
-		// Frame length (mS to the next keyframe)
+		// SpectFrameModel length (mS to the next keyframe)
 		MainWindow.tfmS.addActionListener((ActionEvent ae) -> {
 			if (mainW.focusedFrame == null)
 				return;
-			Phoneme phoneme = getSelectedPhoneme();
-			if (phoneme == null || phoneme.getGraph() == null)
+			SpectSeqModel phoneme = getSelectedSpectSeq();
+			if (phoneme == null || phoneme.getSpectDisplay() == null)
 				return;
 			try {
 				int value = Integer.parseInt(MainWindow.tfmS.getText().trim());
-				Graph graph = phoneme.getGraph();
+				SpectDisplay graph = phoneme.getSpectDisplay();
 				graph.setFrameLength(mainW.focusedFrame, value);
 				MainWindow.tfmS.setText(String.valueOf(
 						(int) (graph.getFrameLength(mainW.focusedFrame, true) + 0.5f)));
@@ -1335,7 +1335,7 @@ public class EventHandlers {
 			}
 		});
 
-		// Frame amplitude (% amp - Frame)
+		// SpectFrameModel amplitude (% amp - SpectFrameModel)
 		MainWindow.spampF.addChangeListener((ChangeEvent ce) -> {
 			if (mainW.focusedFrame == null)
 				return;
@@ -1346,7 +1346,7 @@ public class EventHandlers {
 
 		// Sequence amplitude (% amp - Sequence)
 		MainWindow.spampS.addChangeListener((ChangeEvent ce) -> {
-			Phoneme phoneme = getSelectedPhoneme();
+			SpectSeqModel phoneme = getSelectedSpectSeq();
 			if (phoneme == null)
 				return;
 			phoneme.setSequenceAmplitude(((Number) MainWindow.spampS.getValue()).intValue());
@@ -1356,7 +1356,7 @@ public class EventHandlers {
 
 		// Sequence length (% mS - Sequence)
 		MainWindow.spms.addChangeListener((ChangeEvent ce) -> {
-			Phoneme phoneme = getSelectedPhoneme();
+			SpectSeqModel phoneme = getSelectedSpectSeq();
 			if (phoneme == null)
 				return;
 			phoneme.setSequenceDuration(((Number) MainWindow.spms.getValue()).intValue());

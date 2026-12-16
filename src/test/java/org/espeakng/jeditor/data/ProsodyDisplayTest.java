@@ -9,7 +9,7 @@ import java.util.List;
 
 import org.junit.Test;
 
-public class ProsodyGraphTest {
+public class ProsodyDisplayTest {
 
 	@Test
 	public void paintsWithoutAnExceptionAndWrapsLongUtterances() {
@@ -22,7 +22,7 @@ public class ProsodyGraphTest {
 			phonemes.add(phoneme);
 		}
 
-		ProsodyGraph graph = new ProsodyGraph(phonemes);
+		ProsodyDisplay graph = new ProsodyDisplay(phonemes);
 		graph.setSize(240, 132);
 		assertTrue(graph.getPreferredSize().height > 132);
 
@@ -36,7 +36,7 @@ public class ProsodyGraphTest {
 
 	@Test
 	public void emptyGraphIsStillPaintable() {
-		ProsodyGraph graph = new ProsodyGraph();
+		ProsodyDisplay graph = new ProsodyDisplay();
 		graph.setSize(320, 132);
 		BufferedImage image = new BufferedImage(320, 132, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D graphics = image.createGraphics();

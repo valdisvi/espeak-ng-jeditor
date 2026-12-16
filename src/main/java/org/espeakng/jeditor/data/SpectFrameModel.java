@@ -8,7 +8,7 @@ import org.espeakng.jeditor.jni.SpectFrame;
 //This class responds for getting information from phoneme file and prepare it for 
 //use in GUI
 
-public class Frame {
+public class SpectFrameModel {
 	public double time;
 	public double pitch;
 	public double length;
@@ -39,7 +39,7 @@ public class Frame {
 	public boolean keyframe = false;
 	public static boolean bass_reduction = true;
 
-	public void frameLoader(SpectFrame frames, int file_format, double max_y, int  amplitude) {
+	public void load(SpectFrame frames, int file_format, double max_y, int  amplitude) {
 		this.amplitude =  amplitude;
 		this.file_format = file_format;
 		this.max_y = max_y;

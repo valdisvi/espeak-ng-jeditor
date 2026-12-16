@@ -32,18 +32,18 @@ public class Voice_t {
 	int[] klattv = new int[8];
 
 	// parameters used by Wavegen
-	short[] freq = new short[JeSpeak_Synthesize.N_PEAKS];    // 100% = 256
-	short[] height= new short[JeSpeak_Synthesize.N_PEAKS];  // 100% = 256
-	short[] width= new short[JeSpeak_Synthesize.N_PEAKS];   // 100% = 256
-	short[] freqadd= new short[JeSpeak_Synthesize.N_PEAKS];  // Hz
+	short[] freq = new short[Synthesize.N_PEAKS];    // 100% = 256
+	short[] height= new short[Synthesize.N_PEAKS];  // 100% = 256
+	short[] width= new short[Synthesize.N_PEAKS];   // 100% = 256
+	short[] freqadd= new short[Synthesize.N_PEAKS];  // Hz
 
 	// copies without temporary adjustments from embedded commands
-	short[] freq2= new short[JeSpeak_Synthesize.N_PEAKS];    // 100% = 256
-	short[] height2= new short[JeSpeak_Synthesize.N_PEAKS];  // 100% = 256
-	short[] width2= new short[JeSpeak_Synthesize.N_PEAKS];   // 100% = 256
+	short[] freq2= new short[Synthesize.N_PEAKS];    // 100% = 256
+	short[] height2= new short[Synthesize.N_PEAKS];  // 100% = 256
+	short[] width2= new short[Synthesize.N_PEAKS];   // 100% = 256
 
-	int[] breath= new int [JeSpeak_Synthesize.N_PEAKS];  // amount of breath for each formant. breath[0] indicates whether any are set.
-	int[] breathw= new int [JeSpeak_Synthesize.N_PEAKS];  // width of each breath formant
+	int[] breath= new int [Synthesize.N_PEAKS];  // amount of breath for each formant. breath[0] indicates whether any are set.
+	int[] breathw= new int [Synthesize.N_PEAKS];  // width of each breath formant
 
 	// This table provides the opportunity for tone control.
 	// Adjustment of harmonic amplitudes, steps of 8Hz

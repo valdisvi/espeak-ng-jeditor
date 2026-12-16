@@ -16,7 +16,7 @@ import org.espeakng.jeditor.jni.PitchEnvelope;
  * editor. This is a port of espeakedit's {@code SpectSeq::MakePitchenv()} and
  * {@code SpectDisplay::SavePitchenv()}.
  */
-public final class PitchEnvelopeSupport {
+public final class Pitchenv {
 
 	/** 128 points, 0..255, fall from high to low pitch (env_fall in intonation.cpp). */
 	public static final short[] STANDARD = {
@@ -30,7 +30,7 @@ public final class PitchEnvelopeSupport {
 			0x1e, 0x1c, 0x1a, 0x18, 0x16, 0x14, 0x12, 0x10, 0x0e, 0x0c, 0x0a, 0x08, 0x06, 0x04, 0x02, 0x00
 	};
 
-	private PitchEnvelopeSupport() {
+	private Pitchenv() {
 	}
 
 	public static PitchEnvelope createDefault() {
@@ -55,7 +55,7 @@ public final class PitchEnvelopeSupport {
 	 * frame pitch values using polynomial interpolation. If there is not
 	 * enough pitch information the reference defaults are used (80..120 Hz).
 	 */
-	public static void makePitchenv(List<Frame> frames, PitchEnvelope envelope) {
+	public static void makePitchenv(List<SpectFrameModel> frames, PitchEnvelope envelope) {
 		if (envelope == null)
 			return;
 		for (int i = 0; i < 128; i++)
@@ -73,7 +73,7 @@ public final class PitchEnvelopeSupport {
 		double tEnd = 0;
 		int nx = 0;
 
-		for (Frame frame : frames) {
+		for (SpectFrameModel frame : frames) {
 			if (frame == null)
 				continue;
 			double f = frame.pitch;
@@ -103,7 +103,7 @@ public final class PitchEnvelopeSupport {
 		float[] ax = new float[nx + 4];
 		float[] ay = new float[nx + 4];
 		nx = 0;
-		for (Frame frame : frames) {
+		for (SpectFrameModel frame : frames) {
 			if (frame == null)
 				continue;
 			double f = frame.pitch;
@@ -190,7 +190,7 @@ public final class PitchEnvelopeSupport {
 	 * Writes the pitch envelope as a C initializer block, matching
 	 * {@code SpectDisplay::SavePitchenv()}.
 	 */
-	public static void save(PitchEnvelope envelope, File file) throws IOException {
+	public static void savePitchenv(PitchEnvelope envelope, File file) throws IOException {
 		if (envelope == null || file == null)
 			return;
 		try (Writer writer = new BufferedWriter(

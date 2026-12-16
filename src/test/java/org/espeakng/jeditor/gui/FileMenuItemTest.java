@@ -93,7 +93,7 @@ public class FileMenuItemTest {
 		File graphFile = new File("./src/main/resources/" + filename + ".png");
 		assertFalse("Generated filename already exists", graphFile.exists());
 		
-		assertTrue("Graph not exported", graphFile.exists());
+		assertTrue("SpectDisplay not exported", graphFile.exists());
 		graphFile.delete();
 	}
 	

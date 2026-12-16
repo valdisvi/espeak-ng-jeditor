@@ -20,9 +20,9 @@ import java.util.List;
  * ({@code DictionarySort}) and Convert file to UTF-8
  * ({@code ConvertToUtf8}).
  */
-public final class DictionaryTools {
+public final class Extras {
 
-	private DictionaryTools() {
+	private Extras() {
 	}
 
 	/** Returns the {@code *_rules.txt} or {@code *_rules} file for a dictionary. */
@@ -44,7 +44,7 @@ public final class DictionaryTools {
 	 *
 	 * @return number of sorted sections
 	 */
-	public static int sortRules(File dictSource, String dictionaryName, List<File> written)
+	public static int dictionarySort(File dictSource, String dictionaryName, List<File> written)
 			throws IOException {
 		File input = findRulesFile(dictSource, dictionaryName);
 		if (input == null || !input.isFile())
@@ -153,7 +153,7 @@ public final class DictionaryTools {
 	 * Formats {@code <dict>_rules} in place, matching
 	 * {@code DictionaryFormat()}. Returns the formatted input file.
 	 */
-	public static File formatRules(File dictSource, String dictionaryName) throws IOException {
+	public static File dictionaryFormat(File dictSource, String dictionaryName) throws IOException {
 		File input = findRulesFile(dictSource, dictionaryName);
 		if (input == null || !input.isFile())
 			throw new IOException("Can't open rules file: "

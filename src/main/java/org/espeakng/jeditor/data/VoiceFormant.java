@@ -14,7 +14,7 @@ import org.espeakng.jeditor.jni.Peak_t;
  * {@code VoiceReset()} defaults and {@code VoiceFormant()} /LoadVoice()
  * parsing, and {@code SpectFrame::ApplyVoiceMods()}.
  */
-public class VoiceAdjustment {
+public class VoiceFormant {
 
 	private static final int N_PEAKS = 9;
 
@@ -26,7 +26,7 @@ public class VoiceAdjustment {
 	public final int[] height = new int[N_PEAKS];
 	public final int[] width = new int[N_PEAKS];
 
-	public VoiceAdjustment() {
+	public VoiceFormant() {
 		for (int pk = 0; pk < N_PEAKS; pk++) {
 			freq[pk] = 256;
 			height[pk] = DEFAULT_HEIGHTS[pk] * 2;
@@ -36,10 +36,10 @@ public class VoiceAdjustment {
 
 	/**
 	 * Parses a voice file for {@code formant} directives. Missing or
-	 * unreadable files produce a VoiceAdjustment with the default values.
+	 * unreadable files produce a VoiceFormant with the default values.
 	 */
-	public static VoiceAdjustment load(File file) throws IOException {
-		VoiceAdjustment adjustment = new VoiceAdjustment();
+	public static VoiceFormant loadVoice(File file) throws IOException {
+		VoiceFormant adjustment = new VoiceFormant();
 		if (file == null || !file.isFile())
 			throw new IOException("Can't read voice: " + (file == null ? "" : file.getPath()));
 
@@ -92,7 +92,7 @@ public class VoiceAdjustment {
 	 * Applies the formant adjustments to a frame, matching
 	 * {@code SpectFrame::ApplyVoiceMods()}.
 	 */
-	public void apply(Frame frame) {
+	public void applyVoiceMods(SpectFrameModel frame) {
 		if (frame == null || frame.peaks == null)
 			return;
 		for (int pk = 0; pk < N_PEAKS && pk < frame.peaks.length; pk++) {

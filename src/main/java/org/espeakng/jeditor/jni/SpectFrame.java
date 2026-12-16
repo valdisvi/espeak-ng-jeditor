@@ -44,8 +44,8 @@ public class SpectFrame{
 	public Peak_t[] peaks;
 	
 	public SpectFrame(){
-		klaat_param = new short[JeSpeak_Synthesize.N_KLATTP2];
-		formants = new Formant_t[JeSpeak_Synthesize.N_PEAKS];
-		peaks = new Peak_t[JeSpeak_Synthesize.N_PEAKS];
+		klaat_param = new short[Synthesize.N_KLATTP2];
+		formants = new Formant_t[Synthesize.N_PEAKS];
+		peaks = new Peak_t[Synthesize.N_PEAKS];
 	}
 }

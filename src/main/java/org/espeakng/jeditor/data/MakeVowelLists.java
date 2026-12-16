@@ -24,11 +24,11 @@ import java.util.Map;
  * every vowel program and extracts the first/last formant frequencies of the
  * referenced spectral sequence.
  */
-public final class CompiledVowels {
+public final class MakeVowelLists {
 
 	private static final int PH_VOWEL = 2;
 
-	private CompiledVowels() {
+	private MakeVowelLists() {
 	}
 
 	public static final class Result {
@@ -53,7 +53,7 @@ public final class CompiledVowels {
 		private File lastDirectory;
 	}
 
-	private static final class Phoneme {
+	private static final class PhonemeTab {
 		String mnemonic;
 		int program;
 		int code;
@@ -63,7 +63,7 @@ public final class CompiledVowels {
 	private static final class Table {
 		String name;
 		int includes;
-		final Map<Integer, Phoneme> local = new LinkedHashMap<>();
+		final Map<Integer, PhonemeTab> local = new LinkedHashMap<>();
 	}
 
 	/**
@@ -73,7 +73,7 @@ public final class CompiledVowels {
 	 * @param sourceDir directory containing compile_prog_log (phsource)
 	 * @return generated charts by phoneme table name
 	 */
-	public static Result generate(File dataDir, File sourceDir) throws IOException {
+	public static Result makeVowelLists(File dataDir, File sourceDir) throws IOException {
 		Result result = new Result();
 		File progLog = new File(sourceDir, "compile_prog_log");
 		if (!progLog.isFile())
@@ -96,13 +96,13 @@ public final class CompiledVowels {
 
 		for (int tableIndex = 0; tableIndex < tables.size(); tableIndex++) {
 			Table table = tables.get(tableIndex);
-			Map<Integer, Phoneme> full = new LinkedHashMap<>();
+			Map<Integer, PhonemeTab> full = new LinkedHashMap<>();
 			collectTable(tables, tableIndex, full);
 
 			List<Vowel> vowels = new ArrayList<>();
 			StringBuilder content = new StringBuilder();
 
-			for (Phoneme phoneme : full.values()) {
+			for (PhonemeTab phoneme : full.values()) {
 				if (phoneme == null || phoneme.type != PH_VOWEL || phoneme.program == 0
 						|| phoneme.mnemonic == null || phoneme.mnemonic.isEmpty())
 					continue;
@@ -179,7 +179,7 @@ public final class CompiledVowels {
 
 				if (code == 0)
 					continue;
-				Phoneme phoneme = new Phoneme();
+				PhonemeTab phoneme = new PhonemeTab();
 				byte[] mn = {
 						(byte) (mnemonic & 0xff),
 						(byte) ((mnemonic >> 8) & 0xff),
@@ -201,7 +201,7 @@ public final class CompiledVowels {
 	}
 
 	private static void collectTable(List<Table> tables, int tableIndex,
-			Map<Integer, Phoneme> destination) {
+			Map<Integer, PhonemeTab> destination) {
 		if (tableIndex < 0 || tableIndex >= tables.size())
 			return;
 		Table table = tables.get(tableIndex);

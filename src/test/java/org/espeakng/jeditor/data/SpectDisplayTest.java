@@ -15,9 +15,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
 
-public class GraphTest {
-	static ArrayList<Frame> frameList;
-	static Graph g ;
+public class SpectDisplayTest {
+	static ArrayList<SpectFrameModel> frameList;
+	static SpectDisplay g ;
 	static Graphics graphics;
 	
 	@Rule
@@ -28,11 +28,11 @@ public class GraphTest {
 	 @BeforeClass
 	 public static void beforeClass() {
 		 SpectFrame frames = new SpectFrame();
-		 frameList = new ArrayList<Frame>();
-		 frameList.add(new Frame());
-		 frameList.add(new Frame());
+		 frameList = new ArrayList<SpectFrameModel>();
+		 frameList.add(new SpectFrameModel());
+		 frameList.add(new SpectFrameModel());
 		 
-		 frameList.get(0).frameLoader(frames, 1, 10.2,3);
+		 frameList.get(0).load(frames, 1, 10.2,3);
       
 	 }
 	 @Test
@@ -46,8 +46,8 @@ public class GraphTest {
 	 */
 	@Test
 	public void cloneFrameIsDeepCopy() {
-		Frame source = frameWithPeaks();
-		Frame copy = Graph.cloneFrame(source);
+		SpectFrameModel source = frameWithPeaks();
+		SpectFrameModel copy = SpectDisplay.cloneFrame(source);
 
 		assertNotSame(source, copy);
 		assertNotSame(source.peaks, copy.peaks);
@@ -55,7 +55,7 @@ public class GraphTest {
 		assertEquals(source.peaks[1].pkfreq, copy.peaks[1].pkfreq);
 		assertEquals(source.keyframe, copy.keyframe);
 		source.selected = true;
-		assertTrue(Graph.cloneFrame(source).selected);
+		assertTrue(SpectDisplay.cloneFrame(source).selected);
 
 		copy.peaks[1].pkfreq = 999;
 		assertTrue("clone must not alias the source peak",
@@ -68,12 +68,12 @@ public class GraphTest {
 	 */
 	@Test
 	public void copyFramePeaksCopiesPeaksAndKeyframe() {
-		Frame source = frameWithPeaks();
-		Frame destination = frameWithPeaks();
+		SpectFrameModel source = frameWithPeaks();
+		SpectFrameModel destination = frameWithPeaks();
 		destination.peaks[0].pkfreq = 1;
 		destination.keyframe = false;
 
-		Graph.copyFramePeaks(source, destination);
+		SpectDisplay.copyPeaks(source, destination);
 
 		assertEquals(source.peaks[0].pkfreq, destination.peaks[0].pkfreq);
 		assertEquals(source.peaks[0].pkheight, destination.peaks[0].pkheight);
@@ -82,16 +82,16 @@ public class GraphTest {
 
 		source.keyframe = false;
 		destination.keyframe = true;
-		Graph.copyFramePeaks(source, destination);
+		SpectDisplay.copyPeaks(source, destination);
 		assertFalse(destination.keyframe);
 	}
 
 	/** Interpolation replaces the selected frame's peaks from its neighbours. */
 	@Test
 	public void interpolateAdjacentOverwritesSelectedFrame() {
-		Frame prev = frameWithPeaks();
-		Frame curr = frameWithPeaks();
-		Frame next = frameWithPeaks();
+		SpectFrameModel prev = frameWithPeaks();
+		SpectFrameModel curr = frameWithPeaks();
+		SpectFrameModel next = frameWithPeaks();
 		for (int i = 0; i < 9; i++) {
 			prev.peaks[i].pkfreq = 100;
 			prev.peaks[i].pkheight = 100;
@@ -107,7 +107,7 @@ public class GraphTest {
 			next.peaks[i].pkright = 300;
 		}
 		curr.keyframe = false;
-		Graph.interpolateAdjacent(prev, curr, next, 25);
+		SpectDisplay.interpolateAdjacent(prev, curr, next, 25);
 		assertEquals(150, curr.peaks[0].pkfreq);
 		assertEquals(150, curr.peaks[0].pkheight);
 		assertEquals(150, curr.peaks[0].pkwidth);
@@ -115,8 +115,8 @@ public class GraphTest {
 		assertTrue(curr.keyframe);
 	}
 
-	private static Frame frameWithPeaks() {
-		Frame frame = new Frame();
+	private static SpectFrameModel frameWithPeaks() {
+		SpectFrameModel frame = new SpectFrameModel();
 		frame.time = 0.5;
 		frame.keyframe = true;
 		frame.peaks = new Peak_t[9];

@@ -23,8 +23,8 @@ import javax.swing.GroupLayout.Alignment;
 import javax.swing.LayoutStyle.ComponentPlacement;
 
 import org.apache.log4j.Logger;
-import org.espeakng.jeditor.data.Frame;
-import org.espeakng.jeditor.data.PhonemeLoad;
+import org.espeakng.jeditor.data.SpectFrameModel;
+import org.espeakng.jeditor.data.SpectSeqLoad;
 
 /**
  * This class is an entry point for the program. It does all the initial
@@ -214,8 +214,8 @@ public class MainWindow extends JFrame {
 	// eventHandler object
 	public EventHandlers eventHandlers;
 
-	// Frame and panel currently being focused
-	public Frame focusedFrame;
+	// SpectFrameModel and panel currently being focused
+	public SpectFrameModel focusedFrame;
 	public JPanel focusedPanel;
 
 	public ImageIcon pauseIcon, resumeIcon;
@@ -237,7 +237,7 @@ public class MainWindow extends JFrame {
 		frameInit();
 		menuBarInit();
 		bodyInit();
-		PhonemeLoad.phonemeListInit();
+		SpectSeqLoad.initSpectSeqList();
 
 		eventHandlers = new EventHandlers(this);
 		eventHandlers.initHandlers();
@@ -487,8 +487,8 @@ public class MainWindow extends JFrame {
 		menuItemMasterPhonemesFile.setName("Master phonemes file...");
 		menuSetPaths.add(menuItemMasterPhonemesFile);
 
-		menuItemPhonemeDataSource = new JMenuItem("Phoneme data source...");
-		menuItemPhonemeDataSource.setName("Phoneme data source...");
+		menuItemPhonemeDataSource = new JMenuItem("SpectSeqModel data source...");
+		menuItemPhonemeDataSource.setName("SpectSeqModel data source...");
 		menuSetPaths.add(menuItemPhonemeDataSource);
 
 		menuItemDictionaryDataSource = new JMenuItem("Dictionary data source...");
@@ -1039,7 +1039,7 @@ getContentPane().setLayout(groupLayout);
 		spTurb.setModel(new SpinnerNumberModel(0, 0, 500, 1));
 		panel_Spect.add(spTurb);
 
-		JLabel lblAmpF = new JLabel("% amp - Frame");
+		JLabel lblAmpF = new JLabel("% amp - SpectFrameModel");
 		lblAmpF.setBounds(tfx0 + 3 * (tfxgap + compWidth), tfy0 + 9 * (compHeight + tfygap) + labelyOffset, 103,
 				labelHeight);
 		panel_Spect.add(lblAmpF);
@@ -1145,7 +1145,7 @@ getContentPane().setLayout(groupLayout);
 	}
 	
 	/** Selects the phoneme shown by the pitch envelope editor. */
-	public void setPitchEnvelopePhoneme(org.espeakng.jeditor.data.Phoneme phoneme) {
+	public void setPitchEnvelopePhoneme(org.espeakng.jeditor.data.SpectSeqModel phoneme) {
 		if (pitchEnvelopeGraph != null)
 			pitchEnvelopeGraph.setPhoneme(phoneme);
 	}

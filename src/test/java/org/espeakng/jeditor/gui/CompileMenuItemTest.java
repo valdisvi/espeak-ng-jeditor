@@ -132,7 +132,7 @@ public class CompileMenuItemTest {
 	@Test
 	public void compilePhonemeTest() {
 		File compiledFile = compiledFile("espeak-ng-data/phondata");
-		Assume.assumeTrue("Phoneme source data not found",
+		Assume.assumeTrue("SpectSeqModel source data not found",
 				EspeakNgData.file("phsource").isDirectory());
 		long prevMod = compiledFile.lastModified();
 		fixture.menuItem(mainW.menuItemCompilePhonemeData.getText()).click();

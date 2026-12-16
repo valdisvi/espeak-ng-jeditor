@@ -196,7 +196,7 @@ public class VowelChart extends JPanel {
 							* xScale + padding - labelPadding);
 					int y1 = (int) ((vowel.getYe() - (getMinValueY() - (getMinValueY() % 100)) - labelPadding)
 							* yScale + padding + labelPadding);
-					drawPoint(vowel.getName(), x0, y0, x1, y1, vowel.getMax1(), g2);
+					drawVowel(vowel.getName(), x0, y0, x1, y1, vowel.getMax1(), g2);
 				}
 				else
 					System.err.println("Text: " + text + " doesnt contain Name:" + name + " i:" + i);
@@ -213,7 +213,7 @@ public class VowelChart extends JPanel {
 					* xScale + padding - labelPadding);
 			int y1 = (int) ((vowelsList.get(i).getYe() - (getMinValueY() - (getMinValueY() % 100)) - labelPadding)
 					* yScale + padding + labelPadding);
-			drawPoint(vowelsList.get(i).getName(), x0, y0, x1, y1, vowelsList.get(i).getMax1(), g2);
+			drawVowel(vowelsList.get(i).getName(), x0, y0, x1, y1, vowelsList.get(i).getMax1(), g2);
 		}
 		
 		g.drawString(text, 100, 250);
@@ -222,7 +222,7 @@ public class VowelChart extends JPanel {
 
 	}
 
-	public  void drawPoint(String s, int x0, int y0, int x1, int y1, double max, Graphics g) {
+	public void drawVowel(String s, int x0, int y0, int x1, int y1, double max, Graphics g) {
 
 		drawnPoints.add(new Point(x0, y0));
 		drawnNames.add(s);
@@ -241,7 +241,7 @@ public class VowelChart extends JPanel {
 	 * words are passed as arguments to construct new Vowel object, then the
 	 * Vowel object is added to the list and it returns list of Vowel objects
 	 */
-	public static List<Vowel> createFromFile(String fileName) {
+	public static List<Vowel> vowelChartList(String fileName) {
 		List<Vowel> vowelList = new ArrayList<>(); // list of
 		File vowelChart = new File(fileName);
 
@@ -328,13 +328,13 @@ public class VowelChart extends JPanel {
 	}
 
 	public void setOtherVowels(String fileName) {
-		this.vowelsList = createFromFile(fileName);
+		this.vowelsList = vowelChartList(fileName);
 		invalidate();
 		this.repaint();
 	}
 
-	public static void createAndShowGui(String path, MainWindow mainW) {
-		VowelChart vc = new VowelChart(createFromFile(path));
+	public static void vowelChart(String path, MainWindow mainW) {
+		VowelChart vc = new VowelChart(vowelChartList(path));
 		// The chart file is named after the phoneme table/language, so it can
 		// also be used when replaying a vowel with espeak-ng.
 		vc.phonemeTable = new File(path).getName();
@@ -350,10 +350,10 @@ public class VowelChart extends JPanel {
 	 * plotted.
 	 *
 	 * @param vowels chart entries, usually from
-	 *               {@link #createFromDirectory(File)}
+	 *               {@link #vowelChartDir(File)}
 	 * @param title  tab title
 	 */
-	public static void createAndShowGui(List<Vowel> vowels, String title) {
+	public static void vowelChart(List<Vowel> vowels, String title) {
 		VowelChart vc = new VowelChart(vowels);
 		vc.phonemeTable = title;
 		tabbedPaneGraphs.addTab(title, new JScrollPane(new JPanel().add(vc)));
@@ -370,7 +370,7 @@ public class VowelChart extends JPanel {
 	 * @param directory directory of SpectSeq files
 	 * @return chart entries in file-name order
 	 */
-	public static List<Vowel> createFromDirectory(File directory) {
+	public static List<Vowel> vowelChartDir(File directory) {
 		List<Vowel> vowels = new ArrayList<>();
 		if (directory == null || !directory.isDirectory())
 			return vowels;
@@ -430,13 +430,13 @@ public class VowelChart extends JPanel {
 		int endF1 = endPeaks[1].pkfreq;
 		int endF2 = endPeaks[2].pkfreq;
 
-		return new Vowel(Phoneme.fileStem(file), 0, f1, f2, f3, endF1, endF2,
+		return new Vowel(SpectSeqModel.fileStem(file), 0, f1, f2, f3, endF1, endF2,
 				f3);
 	}
 
-	public static void vowelOpen(File file, MainWindow mainW) {
+	public static void openVowelChart(File file, MainWindow mainW) {
 		String path = file.getAbsolutePath();
-		createAndShowGui(path, mainW);
+		vowelChart(path, mainW);
 	}
 
 

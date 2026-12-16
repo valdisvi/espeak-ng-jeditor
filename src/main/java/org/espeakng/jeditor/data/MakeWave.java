@@ -6,11 +6,11 @@ package org.espeakng.jeditor.data;
  * the peak-based synthesis used by F1/F2 this path uses the {@code spect[]}
  * harmonic amplitudes of the frame.
  */
-public final class SpectrumSynthesizer {
+public final class MakeWave {
 
 	private static final int SAMPLE_RATE = 22050;
 
-	private SpectrumSynthesizer() {
+	private MakeWave() {
 	}
 
 	/**
@@ -21,7 +21,7 @@ public final class SpectrumSynthesizer {
 	 * @param durationMs sustain length in milliseconds, 0 means 200 ms
 	 * @return WAV file bytes, or null when the frame has no spectrum
 	 */
-	public static byte[] synthesizeSpectrumFrame(Frame frame, int durationMs) {
+	public static byte[] makeWaveF(SpectFrameModel frame, int durationMs) {
 		if (frame == null || frame.spect_data == null || frame.spect_data.length == 0)
 			return null;
 
